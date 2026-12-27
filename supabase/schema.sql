@@ -26,7 +26,8 @@ create table public.scrapbook_settings (
   id smallint primary key default 1 check (id = 1),
   title text not null,
   people text[] not null default '{}',
-  icon_path text check (icon_path ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}\.png$')
+  icon_path text check (icon_path ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}\.png$'),
+  album_order uuid[] not null default '{}'
 );
 create table public.albums (
   id uuid primary key,
@@ -71,7 +72,7 @@ alter table public.items enable row level security;
 
 revoke all on public.scrapbook_settings, public.albums, public.pages, public.items from public, anon, authenticated;
 grant select on public.scrapbook_settings to authenticated;
-grant update (icon_path) on public.scrapbook_settings to authenticated;
+grant update (icon_path, album_order) on public.scrapbook_settings to authenticated;
 grant select, insert, update on public.albums, public.pages to authenticated;
 grant select, insert, update, delete on public.items to authenticated;
 

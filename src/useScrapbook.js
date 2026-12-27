@@ -97,6 +97,11 @@ export function useScrapbook(user, notify) {
       supabase.from('scrapbook_settings').update({ icon_path: path }).eq('id', 1).select('id').single())
   }
 
+  function setAlbumOrder(order) {
+    return change({ ...current.current, albumOrder: order }, () =>
+      supabase.from('scrapbook_settings').update({ album_order: order }).eq('id', 1).select('id').single())
+  }
+
   function insertMany(table, rows) {
     const data = current.current
     return change({ ...data, [table]: [...data[table], ...rows] }, () => supabase.from(table).insert(rows))
@@ -141,5 +146,5 @@ export function useScrapbook(user, notify) {
     )
   }
 
-  return { records, status, saving, refresh, createAlbum, addSharedNote, setAppIcon, insert, insertMany, update, remove, removeDrawings, updateItem }
+  return { records, status, saving, refresh, createAlbum, addSharedNote, setAppIcon, setAlbumOrder, insert, insertMany, update, remove, removeDrawings, updateItem }
 }

@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, BookHeart, GripVertical, MapPin, Pencil, Plus, StickyNote, Trash2 } from 'lucide-react'
+import { ArrowLeft, BookHeart, ChevronDown, ChevronUp, GripVertical, ListOrdered, MapPin, Pencil, Plus, StickyNote, Trash2 } from 'lucide-react'
 import { Photo } from './Canvas'
 import { Swatches } from './Dialogs'
-import { clamp, themes } from './model'
+import { clamp, orderAlbums, themes } from './model'
 
 const colors = [
   { id: 'butter', name: 'חמאה', color: '#f6e5ac' },
@@ -28,6 +28,47 @@ function AlbumCard({ album, records, open }) {
       <span className="album-open" aria-hidden="true"><ArrowLeft size={17} /></span>
     </div>
   </button>
+}
+
+export function AlbumOrderForm({ albums, order, onSave, onCancel }) {
+  const [draft, setDraft] = useState(null)
+  const saved = orderAlbums(albums, order)
+  const ordered = draft ? orderAlbums(albums, draft) : saved
+  const changed = ordered.some((album, index) => album.id !== saved[index].id)
+
+  function move(index, step, button) {
+    const target = index + step
+    if (target < 0 || target >= ordered.length) return
+    const next = ordered.map(album => album.id)
+    const [id] = next.splice(index, 1)
+    next.splice(target, 0, id)
+    setDraft(next)
+    requestAnimationFrame(() => button.focus())
+  }
+
+  return <form className="form-stack" onSubmit={event => {
+    event.preventDefault()
+    if (changed) onSave(ordered.map(album => album.id))
+  }}>
+    <p className="album-order-hint">השתמשו בחצים כדי להזיז אלבום למעלה או למטה.</p>
+    <ol className="album-order-list" role="list">
+      {ordered.map((album, index) => {
+        const theme = themes.find(entry => entry.id === album.theme) ?? themes[0]
+        return <li key={album.id}>
+          <span className="album-order-color" style={{ '--album-color': theme.paper, '--album-ink': theme.ink }} aria-hidden="true"><BookHeart size={17} /></span>
+          <span className="album-order-title" dir="auto">{album.title}</span>
+          <button type="button" className="icon-button" aria-label={`העברת ${album.title} למעלה`}
+            aria-disabled={index === 0} onClick={event => move(index, -1, event.currentTarget)}><ChevronUp size={20} /></button>
+          <button type="button" className="icon-button" aria-label={`העברת ${album.title} למטה`}
+            aria-disabled={index === ordered.length - 1} onClick={event => move(index, 1, event.currentTarget)}><ChevronDown size={20} /></button>
+        </li>
+      })}
+    </ol>
+    <div className="dialog-actions">
+      <button className="primary" disabled={!changed}>שמירת הסדר</button>
+      <button type="button" className="secondary" onClick={onCancel}>ביטול</button>
+    </div>
+  </form>
 }
 
 function Note({ note, owned, open, remove, startDrag, moveByKey, style, floating = false, ghost = false }) {
@@ -70,13 +111,14 @@ export function NoteForm({ note, draft, onSave }) {
   </form>
 }
 
-export default function Library({ records, viewerId, openAlbum, create, importByPlace, openNote, deleteNote, moveNote, pending, placeNote, cancelPlacement }) {
+export default function Library({ records, viewerId, openAlbum, create, sortAlbums, importByPlace, openNote, deleteNote, moveNote, pending, placeNote, cancelPlacement }) {
   const surface = useRef(null)
   const notesSection = useRef(null)
   const placementButton = useRef(null)
   const drag = useRef(null)
   const [moving, setMoving] = useState(null)
   const [preview, setPreview] = useState(null)
+  const albums = orderAlbums(records.albums, records.albumOrder)
   const ordered = [...records.shared_notes].sort((a, b) => b.created_at.localeCompare(a.created_at))
   const positioned = ordered.filter(note => note.x_position != null)
   const unplaced = ordered.filter(note => note.x_position == null)
@@ -178,11 +220,12 @@ export default function Library({ records, viewerId, openAlbum, create, importBy
     <div className="workspace-heading" id="album-gallery">
       <h1>האלבומים שלנו</h1>
       <div className="workspace-actions">
+        {albums.length > 1 && <button className="secondary" onClick={sortAlbums}><ListOrdered size={17} /> סידור אלבומים</button>}
         <button className="secondary" onClick={importByPlace}><MapPin size={17} /> ייבוא לפי מקום</button>
         <button className="primary" onClick={create}><Plus size={18} /> אלבום חדש</button>
       </div>
     </div>
-    {records.albums.length ? <div className="album-grid">{records.albums.map(album =>
+    {albums.length ? <div className="album-grid">{albums.map(album =>
       <AlbumCard key={album.id} album={album} records={records} open={openAlbum} />)}</div>
       : <div className="empty-library">
         <span className="empty-mark"><BookHeart size={34} strokeWidth={1.3} /></span>

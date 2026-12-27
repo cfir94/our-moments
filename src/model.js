@@ -72,6 +72,19 @@ export function photoSrc(key) {
   return new URL(`${import.meta.env.BASE_URL}photos/${key}.webp`, document.baseURI).href
 }
 
+export function orderAlbums(albums, order = []) {
+  const remaining = new Map(albums.map(album => [album.id, album]))
+  const ordered = []
+  for (const id of order) {
+    const album = remaining.get(id)
+    if (album) {
+      ordered.push(album)
+      remaining.delete(id)
+    }
+  }
+  return [...ordered, ...remaining.values()]
+}
+
 export function clamp(value, min, max) {
   return Math.max(min, Math.min(value, max))
 }

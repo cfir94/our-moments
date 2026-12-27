@@ -323,6 +323,22 @@ dialog::backdrop { background: #422b3660; }
 .album-card-body h2 { font: 700 clamp(20px, 2vw, 26px)/1.12 var(--serif); overflow-wrap: anywhere; margin-bottom: 4px; }
 .album-card-body span { color: var(--muted); font-size: 12px; }
 .album-card-body .album-open { display: grid; place-items: center; width: 29px; height: 29px; flex: none; border-radius: 50%; color: var(--cover-ink); background: var(--cover); }
+.album-order-hint { color: var(--muted); font-size: 14px; }
+.album-order-list {
+  display: grid; gap: 7px; max-height: min(50dvh, 430px); overflow: auto; overscroll-behavior: contain;
+  list-style: none; margin: 0; padding: 3px;
+}
+.album-order-list li {
+  display: grid; grid-template-columns: 30px minmax(0, 1fr) 44px 44px; align-items: center; gap: 4px;
+  background: var(--white); border: 1px solid var(--line); border-radius: 10px; padding: 3px 7px;
+}
+.album-order-color {
+  display: grid; place-items: center; width: 27px; height: 27px; border-radius: 8px;
+  background: var(--album-color); color: var(--album-ink);
+}
+.album-order-title { overflow-wrap: anywhere; text-align: start; font-size: 15px; font-weight: 650; }
+.album-order-list .icon-button { width: 44px; height: 44px; color: var(--accent-dark); }
+.album-order-list .icon-button[aria-disabled="true"] { opacity: .35; cursor: default; background: transparent; }
 .shared-notes { margin-top: 38px; padding-top: 24px; border-top: 1px solid var(--line); scroll-margin-top: 16px; }
 .notes-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 15px; }
 .notes-heading h2 { display: flex; align-items: center; gap: 9px; font: 700 clamp(26px, 3vw, 35px)/1 var(--serif); }

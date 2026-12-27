@@ -7,7 +7,7 @@ import {
 import Canvas, { useMediaSource } from './Canvas'
 import { photoFrame } from './photoEdits'
 import PhotoViewer from './PhotoViewer'
-import Library, { NoteForm } from './Library'
+import Library, { AlbumOrderForm, NoteForm } from './Library'
 import ImportDialog from './ImportDialog'
 import { DrawingTools } from './Drawing'
 import { inks, makeDrawing } from './drawing'
@@ -381,7 +381,8 @@ function Scrapbook({ user }) {
     }} />
     {view === 'albums' || !album
       ? <Library records={records} viewerId={viewerId} openAlbum={chooseAlbum} create={() => setModal({ type: 'album' })}
-          importByPlace={() => setModal({ type: 'import' })} openNote={note => setModal({ type: 'shared-note', note })}
+          sortAlbums={() => setModal({ type: 'album-order' })} importByPlace={() => setModal({ type: 'import' })}
+          openNote={note => setModal({ type: 'shared-note', note })}
           deleteNote={note => setModal({ type: 'remove-shared-note', note })}
           moveNote={(note, position) => doChange(book.update('shared_notes', note.id, position))}
           pending={pendingNote} placeNote={placeNote} cancelPlacement={cancelNotePlacement} />
@@ -440,6 +441,12 @@ function Scrapbook({ user }) {
       else upload(files)
     }} />
     {modal?.type === 'album' && <Dialog title={modal.album ? 'עריכת אלבום' : 'אלבום חדש'} onClose={close}><AlbumForm album={modal.album} onSave={saveAlbum} /></Dialog>}
+    {modal?.type === 'album-order' && <Dialog title="סידור אלבומים" onClose={close}>
+      <AlbumOrderForm albums={records.albums} order={records.albumOrder} onCancel={close} onSave={order => {
+        doChange(book.setAlbumOrder(order).then(() => notify('סדר האלבומים נשמר')))
+        close()
+      }} />
+    </Dialog>}
     {modal?.type === 'shared-note' && <Dialog title={modal.note ? 'עריכת פתק' : 'פתק חדש'} onClose={close}>
       <NoteForm note={modal.note} draft={modal.draft} onSave={saveNote} />
     </Dialog>}

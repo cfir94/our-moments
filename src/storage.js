@@ -168,7 +168,7 @@ async function readRows(table, orderBy) {
 
 export async function loadRemote() {
   const [settings, albums, pages, items, shared_notes] = await Promise.all([
-    supabase.from('scrapbook_settings').select('title, people, icon_path').eq('id', 1).maybeSingle(),
+    supabase.from('scrapbook_settings').select('title, people, icon_path, album_order').eq('id', 1).maybeSingle(),
     readRows('albums', 'created_at'),
     readRows('pages', 'position'),
     readRows('items', 'created_at'),
@@ -176,7 +176,10 @@ export async function loadRemote() {
   ])
   if (settings.error) throw settings.error
   if (!settings.data) return null
-  return { title: settings.data.title, people: settings.data.people, iconPath: settings.data.icon_path, albums, pages, items, shared_notes }
+  return {
+    title: settings.data.title, people: settings.data.people, iconPath: settings.data.icon_path,
+    albumOrder: settings.data.album_order, albums, pages, items, shared_notes,
+  }
 }
 
 export async function prepareImage(file) {
