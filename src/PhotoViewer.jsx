@@ -1,6 +1,7 @@
-import React, { useEffect, useRef } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Pencil, X } from 'lucide-react'
-import { Photo } from './Canvas'
+import { Photo, useMediaSource } from './Canvas'
+import { privateVideo } from './storage'
 import { width } from './model'
 
 function originTransform(origin, destination, angle) {
@@ -16,6 +17,17 @@ function originTransform(origin, destination, angle) {
   return `translate(${x}px, ${y}px) rotate(${angle}deg) scale(${sx}, ${sy})`
 }
 
+function VideoPlayer({ path, poster, label }) {
+  const video = useMediaSource(path, privateVideo)
+  const [unsupported, setUnsupported] = useState(false)
+  if (!video) return <div className="viewer-video-status">טוענים סרטון…</div>
+  if (!video.url) return <div className="viewer-video-status">לא הצלחנו לטעון את הסרטון.</div>
+  return <>
+    <video src={video.url} poster={poster} controls playsInline preload="metadata" aria-label={label} onError={() => setUnsupported(true)} />
+    {unsupported && <div className="viewer-video-status">הדפדפן הזה לא הצליח לנגן את הסרטון. <a href={video.url} target="_blank" rel="noreferrer">פתיחת הקובץ</a></div>}
+  </>
+}
+
 export default function PhotoViewer({ item, origin, onClose, onEdit }) {
   const dialog = useRef(null)
   const destination = useRef(null)
@@ -25,7 +37,8 @@ export default function PhotoViewer({ item, origin, onClose, onEdit }) {
   const closing = useRef(false)
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const duration = reduceMotion ? 0 : 340
-  const ratio = origin.offsetWidth / origin.offsetHeight || 1.35
+  const isVideo = item.data.kind === 'video'
+  const ratio = isVideo ? item.data.aspect || 16 / 9 : origin.offsetWidth / origin.offsetHeight || 1.35
   const source = origin.querySelector('img')?.currentSrc
 
   useEffect(() => {
@@ -68,19 +81,19 @@ export default function PhotoViewer({ item, origin, onClose, onEdit }) {
     Promise.allSettled(animations.current.map(animation => animation.finished)).then(done)
   }
 
-  const label = item.data.label || 'תמונה מהאלבום'
-  return <dialog ref={dialog} className="photo-viewer" aria-label={label} onCancel={event => { event.preventDefault(); close() }}>
+  const label = item.data.label || (isVideo ? 'סרטון מהאלבום' : 'תמונה מהאלבום')
+  return <dialog ref={dialog} className={`photo-viewer ${isVideo ? 'video-viewer' : ''}`} aria-label={label} onCancel={event => { event.preventDefault(); close() }}>
     <div className="viewer-backdrop" ref={backdrop} onClick={() => close()} />
-    <button className="viewer-close" aria-label="סגירת תמונה" onClick={() => close()} autoFocus><X size={23} /></button>
+    <button className="viewer-close" aria-label={isVideo ? 'סגירת סרטון' : 'סגירת תמונה'} onClick={() => close()} autoFocus><X size={23} /></button>
     <figure className="viewer-stage">
       <div className="viewer-destination" ref={destination} style={{ '--photo-ratio': ratio }}>
-        <div className="viewer-picture" ref={picture} onClick={() => close()}>
-          <Photo data={item.data} sourceOverride={source} />
+        <div className="viewer-picture" ref={picture} onClick={isVideo ? undefined : () => close()}>
+          {isVideo ? <VideoPlayer path={item.data.videoPath} poster={source} label={label} /> : <Photo data={item.data} sourceOverride={source} />}
         </div>
       </div>
       <figcaption className="viewer-actions">
         {item.data.label && <span>{item.data.label}</span>}
-        <button onClick={() => close(() => onEdit(item))}><Pencil size={15} /> עריכת תמונה</button>
+        <button onClick={() => close(() => onEdit(item))}><Pencil size={15} /> {isVideo ? 'עריכת סרטון' : 'עריכת תמונה'}</button>
       </figcaption>
     </figure>
   </dialog>

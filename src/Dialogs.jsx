@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, BookHeart, Crop, LockKeyhole, RotateCcw, SlidersHorizontal, Sparkles, X } from 'lucide-react'
-import { clamp, height, itemNames, stickers, themes, width } from './model'
+import { clamp, itemNames, stickers, themes, width } from './model'
 import { supabase } from './storage'
 import { Photo } from './Canvas'
 import { defaultEdits, presets } from './photoEdits'
@@ -65,7 +65,7 @@ const noteColors = [
 
 function LayoutFields({ data }) {
   return <div className="form-columns">
-    <label>רוחב<input name="width" type="number" min={data.kind === 'photo' ? 104 : 38} max={Math.min(640, Math.floor(540 * data.w / data.h))} defaultValue={data.w} required /></label>
+    <label>רוחב<input name="width" type="number" min={data.kind === 'photo' || data.kind === 'video' ? 104 : 38} max={Math.min(640, Math.floor(540 * data.w / data.h))} defaultValue={data.w} required /></label>
     <label>סיבוב (מעלות)<input name="rotation" type="number" min="-180" max="180" defaultValue={data.rotation} required /></label>
   </div>
 }
@@ -73,7 +73,7 @@ function LayoutFields({ data }) {
 function geometry(data, values) {
   const w = Number(values.get('width'))
   const h = Math.round(data.h * w / data.w)
-  return { w, h, rotation: Number(values.get('rotation')), x: clamp(data.x, 0, width - w), y: clamp(data.y, 0, height - h) }
+  return { w, h, rotation: Number(values.get('rotation')), x: clamp(data.x, 0, width - w), y: Math.max(0, data.y) }
 }
 
 function ItemActions({ onDelete }) {
@@ -81,7 +81,22 @@ function ItemActions({ onDelete }) {
 }
 
 export function ItemForm(props) {
-  return props.item.data.kind === 'photo' ? <PhotoForm {...props} /> : <TextItemForm {...props} />
+  if (props.item.data.kind === 'photo') return <PhotoForm {...props} />
+  if (props.item.data.kind === 'video') return <VideoForm {...props} />
+  return <TextItemForm {...props} />
+}
+
+function VideoForm({ item, onSave, onDelete }) {
+  const { data } = item
+  return <form className="form-stack" onSubmit={event => {
+    event.preventDefault()
+    const values = new FormData(event.currentTarget)
+    onSave({ ...geometry(data, values), label: values.get('caption').trim() })
+  }}>
+    <label>כיתוב לסרטון<input name="caption" defaultValue={data.label} maxLength={52} autoFocus /></label>
+    <LayoutFields data={data} />
+    <ItemActions onDelete={onDelete} />
+  </form>
 }
 
 function TextItemForm({ item, onSave, onDelete }) {

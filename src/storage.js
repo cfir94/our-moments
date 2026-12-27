@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { production } from './production'
 import { sample } from './model'
+import { videoLimit } from './video'
 
 const url = import.meta.env.VITE_SUPABASE_URL || (import.meta.env.PROD && production.supabaseUrl)
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || (import.meta.env.PROD && production.supabasePublishableKey)
@@ -49,14 +50,70 @@ export async function savePhoto(file, user) {
   return path
 }
 
-export async function removePhoto(path) {
+export async function saveVideo(file, user, format, onProgress) {
+  if (file.size > videoLimit) throw new Error('אפשר להעלות סרטון בגודל של עד 50 מ״ב.')
+  const path = `${user?.id ?? 'local'}/${crypto.randomUUID()}.${format.extension}`
+  const blob = file.slice(0, file.size, format.type)
+  if (!supabase) {
+    await local(store => store.put(blob, path), 'readwrite')
+    return path
+  }
+  const chunks = 6 * 1024 * 1024
+  if (blob.size <= chunks) {
+    const { error } = await supabase.storage.from('videos').upload(path, blob, { contentType: format.type })
+    if (error) throw error
+    return path
+  }
+  const { Upload } = await import('tus-js-client')
+  const endpoint = new URL('/storage/v1/upload/resumable', url)
+  if (endpoint.hostname.endsWith('.supabase.co') && !endpoint.hostname.endsWith('.storage.supabase.co')) {
+    endpoint.hostname = endpoint.hostname.replace('.supabase.co', '.storage.supabase.co')
+  }
+  await new Promise((resolve, reject) => {
+    const upload = new Upload(blob, {
+      endpoint: endpoint.href,
+      chunkSize: chunks,
+      uploadDataDuringCreation: true,
+      storeFingerprintForResuming: false,
+      retryDelays: [0, 1200, 3000, 6000, 12000],
+      metadata: { bucketName: 'videos', objectName: path, contentType: format.type, cacheControl: '3600' },
+      onBeforeRequest: async request => {
+        const { data, error } = await supabase.auth.getSession()
+        if (error || !data.session) throw error ?? new Error('Sign-in required')
+        request.setHeader('Authorization', `Bearer ${data.session.access_token}`)
+        request.setHeader('apikey', key)
+      },
+      onProgress: (loaded, total) => onProgress?.(Math.round(loaded / total * 100)),
+      onSuccess: resolve,
+      onError: reject,
+    })
+    upload.start()
+  })
+  return path
+}
+
+async function removeMediaObject(bucket, path) {
   if (!path) return
   if (!supabase) {
     await local(store => store.delete(path), 'readwrite')
     return
   }
-  const { error } = await supabase.storage.from('photos').remove([path])
+  const { error } = await supabase.storage.from(bucket).remove([path])
   if (error) throw error
+}
+
+export function removePhoto(path) {
+  return removeMediaObject('photos', path)
+}
+
+export function removeVideo(path) {
+  return removeMediaObject('videos', path)
+}
+
+export async function privateVideo(path) {
+  const { data, error } = await supabase.storage.from('videos').createSignedUrl(path, 3600)
+  if (error) throw error
+  return data.signedUrl
 }
 
 export async function privatePhoto(path) {

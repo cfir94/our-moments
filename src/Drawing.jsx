@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react'
-import { Check, Eraser, PencilLine, Undo2 } from 'lucide-react'
-import { width } from './model'
+import { Check, Eraser, Move, PencilLine, Undo2 } from 'lucide-react'
+import { clamp, width } from './model'
 import { hitsStroke, inks, paintLine, pointsFromEvent, setCanvasSize } from './drawing'
 
 export function DrawingTools({ settings, update, canUndo, undo, finish }) {
@@ -8,6 +8,7 @@ export function DrawingTools({ settings, update, canUndo, undo, finish }) {
     <div className="drawing-toolset">
       <button className="tool-button" aria-pressed={settings.tool === 'pen'} onClick={() => update({ tool: 'pen' })}><PencilLine size={17} /> עט</button>
       <button className="tool-button" aria-pressed={settings.tool === 'eraser'} onClick={() => update({ tool: 'eraser' })}><Eraser size={17} /> מחק</button>
+      <button className="tool-button" title="גרירת קו מצויר" aria-pressed={settings.tool === 'move'} onClick={() => update({ tool: 'move' })}><Move size={17} /> הזזה</button>
       <button className="icon-button" disabled={!canUndo} title="ביטול הקו האחרון" aria-label="ביטול הקו האחרון" onClick={undo}><Undo2 size={19} /></button>
     </div>
     <div className="drawing-toolset" aria-label="צבע הקו">
@@ -28,7 +29,7 @@ export function DrawingTools({ settings, update, canUndo, undo, finish }) {
   </div>
 }
 
-export function SavedDrawing({ item, stack }) {
+export function SavedDrawing({ item, stack, preview }) {
   const canvas = useRef(null)
   const { data } = item
   useEffect(() => {
@@ -36,10 +37,10 @@ export function SavedDrawing({ item, stack }) {
     paintLine(context, data.points, data.color, data.lineWidth)
   }, [data])
   return <canvas className="saved-drawing" ref={canvas} data-drawing={item.id}
-    style={{ left: data.x, top: data.y, width: data.w, height: data.h, zIndex: stack }} aria-hidden="true" />
+    style={{ left: preview?.x ?? data.x, top: preview?.y ?? data.y, width: data.w, height: data.h, zIndex: stack }} aria-hidden="true" />
 }
 
-export function DrawingSurface({ settings, drawings, onDraw, onErase, onErasePreview, stack, paperHeight }) {
+export function DrawingSurface({ settings, drawings, onDraw, onErase, onErasePreview, onMove, onMovePreview, stack, paperHeight }) {
   const canvas = useRef(null)
   const context = useRef(null)
   const gesture = useRef(null)
@@ -56,8 +57,24 @@ export function DrawingSurface({ settings, drawings, onDraw, onErase, onErasePre
   function sample(event) {
     const active = gesture.current
     const points = pointsFromEvent(event.nativeEvent, active.bounds, active.paperHeight)
+    const margin = 10 * width / active.bounds.width
+    if (active.tool === 'move') {
+      const [x, y] = points.at(-1)
+      if (!active.anchor) {
+        active.anchor = [x, y]
+        active.item = [...drawings].sort((a, b) => b.data.z - a.data.z).find(item => hitsStroke(item.data, [x, y], margin))
+      }
+      if (active.item) {
+        const { data, id } = active.item
+        active.moved = {
+          id, x: clamp(data.x + x - active.anchor[0], 0, width - data.w),
+          y: clamp(data.y + y - active.anchor[1], 0, active.paperHeight - data.h),
+        }
+        onMovePreview(active.moved)
+      }
+      return
+    }
     if (active.tool === 'eraser') {
-      const margin = 10 * width / active.bounds.width
       const previousCount = active.erased.size
       for (const item of drawings) {
         if (!active.erased.has(item.id) && points.some(point => hitsStroke(item.data, point, margin))) active.erased.add(item.id)
@@ -101,7 +118,12 @@ export function DrawingSurface({ settings, drawings, onDraw, onErase, onErasePre
     animation.current = 0
     context.current.clearRect(0, 0, width, paperHeight)
     onErasePreview([])
+    onMovePreview(null)
     if (cancelled) return
+    if (active.moved) {
+      const { id, x, y } = active.moved
+      if (x !== active.item.data.x || y !== active.item.data.y) onMove(id, { x, y })
+    }
     if (active.erased.size) onErase([...active.erased])
     if (active.points.length) onDraw(active)
   }

@@ -16,7 +16,7 @@ function AlbumCard({ album, records, open }) {
   const theme = themes.find(entry => entry.id === album.theme) ?? themes[0]
   const pages = records.pages.filter(page => page.album_id === album.id)
   const pageIds = new Set(pages.map(page => page.id))
-  const coverPhoto = records.items.find(item => pageIds.has(item.page_id) && item.data.kind === 'photo')
+  const coverPhoto = records.items.find(item => pageIds.has(item.page_id) && (item.data.kind === 'photo' || (item.data.kind === 'video' && item.data.path)))
   return <button className="album-card" onClick={() => open(album.id)} style={{ '--cover': theme.paper, '--cover-dark': theme.color, '--cover-ink': theme.ink }}>
     <div className="album-cover">
       {coverPhoto ? <div className="cover-photo"><Photo data={coverPhoto.data} /></div> : <BookHeart size={52} strokeWidth={1.15} />}

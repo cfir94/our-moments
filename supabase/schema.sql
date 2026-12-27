@@ -48,9 +48,11 @@ create table public.items (
   created_at timestamptz not null default now(),
   data jsonb not null check (
     jsonb_typeof(data) = 'object'
-    and data ? 'kind' and data ->> 'kind' in ('photo', 'note', 'text', 'sticker', 'drawing')
+    and data ? 'kind' and data ->> 'kind' in ('photo', 'note', 'text', 'sticker', 'drawing', 'video')
     and case when data ->> 'kind' = 'drawing' then
       data ?& array['points', 'color', 'lineWidth', 'x', 'y', 'w', 'h', 'z'] and jsonb_typeof(data -> 'points') = 'array'
+    when data ->> 'kind' = 'video' then
+      data ? 'videoPath' and jsonb_typeof(data -> 'videoPath') = 'string'
     else true end
     and octet_length(data::text) <= 12000
   )
@@ -148,3 +150,14 @@ using ((select scrapbook_private.can_edit()) and author_id = (select auth.uid())
 with check ((select scrapbook_private.can_edit()) and author_id = (select auth.uid()));
 create policy remove_own_shared_notes on public.shared_notes for delete to authenticated
 using ((select scrapbook_private.can_edit()) and author_id = (select auth.uid()));
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('videos', 'videos', false, 50000000, array['video/mp4', 'video/quicktime', 'video/webm']);
+
+create policy read_scrapbook_videos on storage.objects for select to authenticated
+using (bucket_id = 'videos' and (select scrapbook_private.can_edit()));
+create policy upload_scrapbook_videos on storage.objects for insert to authenticated
+with check (bucket_id = 'videos' and (select scrapbook_private.can_edit()) and
+  name ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}\.(mp4|mov|webm)$' and (storage.foldername(name))[1] = (select auth.uid())::text);
+create policy delete_scrapbook_videos on storage.objects for delete to authenticated
+using (bucket_id = 'videos' and (select scrapbook_private.can_edit()));

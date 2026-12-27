@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ArrowDownToLine, ArrowRight, ArrowUpToLine, BookHeart, Check, ChevronDown, ChevronLeft,
   ChevronRight, Cloud, CloudOff, ImagePlus, Layers2, LockKeyhole, LogOut, MapPin,
-  NotebookPen, Pencil, PencilLine, Plus, Sparkles, StickyNote, Trash2, Type,
+  NotebookPen, Pencil, PencilLine, Plus, Sparkles, StickyNote, Trash2, Type, Video,
 } from 'lucide-react'
 import Canvas from './Canvas'
 import PhotoViewer from './PhotoViewer'
@@ -12,11 +12,13 @@ import { DrawingTools } from './Drawing'
 import { inks, makeDrawing } from './drawing'
 import { AlbumForm, Dialog, ItemForm, Login, PageForm, StickerPicker } from './Dialogs'
 import { clamp, demoTitle, itemNames, newItem, themes, width } from './model'
-import { prepareImage, removePhoto, savePhoto, supabase } from './storage'
+import { prepareImage, removePhoto, removeVideo, savePhoto, saveVideo, supabase } from './storage'
+import { previewVideo, videoAccept, videoFormat, videoLimit } from './video'
 import { useScrapbook } from './useScrapbook'
 
 const tools = [
   { kind: 'photo', label: 'תמונה', icon: ImagePlus },
+  { kind: 'video', label: 'סרטון', icon: Video },
   { kind: 'text', label: 'טקסט', icon: Type },
   { kind: 'note', label: 'פתקית', icon: StickyNote },
   { kind: 'sticker', label: 'סטיקר', icon: Sparkles },
@@ -80,6 +82,7 @@ function Scrapbook({ user }) {
   const [selected, setSelected] = useState(null)
   const [modal, setModal] = useState(null)
   const [uploading, setUploading] = useState(false)
+  const [uploadProgress, setUploadProgress] = useState(null)
   const [drawing, setDrawing] = useState(false)
   const [viewer, setViewer] = useState(null)
   const [brush, setBrush] = useState({ tool: 'pen', color: inks[0].value, lineWidth: 6, penOnly: false })
@@ -170,7 +173,7 @@ function Scrapbook({ user }) {
       return
     }
     setDrawing(false)
-    if (kind === 'photo') setModal({ type: 'upload' })
+    if (kind === 'photo' || kind === 'video') setModal({ type: 'upload', kind })
     if (kind === 'sticker') setModal({ type: 'stickers' })
     if (kind === 'note' || kind === 'text') {
       setModal({ type: 'item', item: makeItem(kind), isNew: true })
@@ -203,7 +206,7 @@ function Scrapbook({ user }) {
     close()
     try {
       await book.remove('items', item.id)
-      await removePhoto(item.data.path)
+      await Promise.all([removePhoto(item.data.path), removeVideo(item.data.videoPath)])
     } catch {
       notify('המחיקה לא הושלמה.')
     }
@@ -213,25 +216,50 @@ function Scrapbook({ user }) {
     setUploading(true)
     close()
     const nextItems = [...items]
-    let failures = 0
     let lastId
+    let failed = 0
+    let validationMessage
     for (const file of files) {
+      const format = videoFormat(file)
       let path
+      let videoPath
+      let item
       try {
-        path = await savePhoto(await prepareImage(file), user)
-        const item = makeItem('photo', { path }, nextItems)
+        if (format) {
+          if (file.size > videoLimit) {
+            validationMessage = 'אפשר להעלות סרטון בגודל של עד 50 מ״ב.'
+            failed++
+            continue
+          }
+          setUploadProgress(0)
+          const preview = await previewVideo(file, format)
+          videoPath = await saveVideo(file, user, format, setUploadProgress)
+          if (preview.poster) path = await savePhoto(preview.poster, user).catch(() => null)
+          item = makeItem('video', {
+            path, videoPath, aspect: preview.aspect, duration: preview.duration,
+            h: Math.round(clamp(316 / preview.aspect + 60, 177, 440)),
+          }, nextItems)
+        } else {
+          setUploadProgress(null)
+          path = await savePhoto(await prepareImage(file), user)
+          item = makeItem('photo', { path }, nextItems)
+        }
         await book.insert('items', item)
         nextItems.push(item)
         lastId = item.id
-      } catch {
-        failures++
-        if (path) await removePhoto(path).catch(() => {})
+      } catch (error) {
+        failed++
+        if (!item || /^[0-9A-Z]{5}$/.test(error?.code)) {
+          await Promise.allSettled([removePhoto(path), removeVideo(videoPath)])
+        }
       }
     }
+    setUploadProgress(null)
     setUploading(false)
     if (lastId) setSelected(lastId)
-    if (failures) notify(failures === 1 ? 'תמונה אחת לא הועלתה. בדקו את הקובץ ונסו שוב.' : `${failures} תמונות לא הועלו.`)
-    else notify(files.length === 1 ? 'התמונה נוספה לעמוד' : `${files.length} תמונות נוספו לעמוד`)
+    if (failed) notify(files.length === 1 && validationMessage ? validationMessage : `${failed} קבצים לא הועלו. נסו שוב עם קבצים נתמכים.`)
+    else if (files.length === 1) notify(videoFormat(files[0]) ? 'הסרטון נוסף לעמוד' : 'התמונה נוספה לעמוד')
+    else notify(`${files.length} קבצים נוספו לעמוד`)
   }
   function saveNote(values) {
     const note = modal.note
@@ -242,7 +270,8 @@ function Scrapbook({ user }) {
   function viewPhoto(item, origin) {
     if (origin) setViewer({ item, origin })
   }
-  function pickFiles() {
+  function pickFiles(kind) {
+    fileInput.current.accept = kind === 'video' ? videoAccept : 'image/*'
     close()
     fileInput.current.click()
   }
@@ -270,7 +299,7 @@ function Scrapbook({ user }) {
           <div className="editor-controls" ref={toolArea}>
             <div className="editor-tools-row">
               <div className="toolbar" aria-label="הוספת פריטים">
-                {tools.map(({ kind, label, icon: Icon }) => <button key={kind} disabled={kind === 'photo' && uploading}
+                {tools.map(({ kind, label, icon: Icon }) => <button key={kind} disabled={(kind === 'photo' || kind === 'video') && uploading}
                   onClick={() => action(kind)} aria-pressed={kind === 'drawing' ? drawing : undefined} className={`tool-button tool-${kind}`}><Icon size={17} strokeWidth={1.75} /> {label}</button>)}
               </div>
               <div className="editor-tools-side">
@@ -281,7 +310,7 @@ function Scrapbook({ user }) {
                   <button className="icon-button small" onClick={() => setModal({ type: 'delete', item: selectedItem })} title="מחיקה" aria-label="מחיקת פריט"><Trash2 size={16} /></button>
                 </div>}
                 <div className="save-status" aria-live="polite">
-                  {status === 'offline' ? <><CloudOff size={16} /> אין חיבור</> : saving || uploading ? <><Cloud size={16} /> {uploading ? 'מעלים תמונות…' : 'שומרים…'}</> : <><Check size={16} /> {user ? 'נשמר' : 'נשמר במכשיר'}</>}
+                  {status === 'offline' ? <><CloudOff size={16} /> אין חיבור</> : saving || uploading ? <><Cloud size={16} /> {uploading ? (uploadProgress == null ? 'מעלים קבצים…' : `מעלים סרטון… ${uploadProgress}%`) : 'שומרים…'}</> : <><Check size={16} /> {user ? 'נשמר' : 'נשמר במכשיר'}</>}
                 </div>
               </div>
             </div>
@@ -310,9 +339,13 @@ function Scrapbook({ user }) {
     </Dialog>}
     {modal?.type === 'page' && <Dialog title={modal.page ? 'עריכת עמוד' : 'עמוד חדש'} onClose={close}><PageForm page={modal.page} onSave={savePage} /></Dialog>}
     {modal?.type === 'stickers' && <Dialog title="מה נדביק בעמוד?" onClose={close}><StickerPicker onPick={text => { addItem('sticker', { text }); close() }} /></Dialog>}
-    {modal?.type === 'upload' && <Dialog title="הוספת תמונות" onClose={close}>
-      <button className="upload-area" onClick={pickFiles}><ImagePlus size={32} strokeWidth={1.5} /><strong>בחירת תמונות מהמכשיר</strong><span>אפשר לבחור כמה תמונות יחד</span></button>
-      <button className="text-action import-link" onClick={() => setModal({ type: 'import' })}><MapPin size={16} /> ייבוא לפי מקום</button>
+    {modal?.type === 'upload' && <Dialog title={modal.kind === 'video' ? 'הוספת סרטונים' : 'הוספת תמונות'} onClose={close}>
+      {modal.kind === 'video'
+        ? <button className="upload-area" onClick={() => pickFiles('video')}><Video size={32} strokeWidth={1.5} /><strong>בחירת סרטונים מהמכשיר</strong><span dir="rtl">MP4, MOV או WebM, עד 50 מ״ב לסרטון</span></button>
+        : <>
+          <button className="upload-area" onClick={() => pickFiles('photo')}><ImagePlus size={32} strokeWidth={1.5} /><strong>בחירת תמונות מהמכשיר</strong><span>אפשר לבחור כמה תמונות יחד</span></button>
+          <button className="text-action import-link" onClick={() => setModal({ type: 'import' })}><MapPin size={16} /> ייבוא לפי מקום</button>
+        </>}
     </Dialog>}
     {modal?.type === 'import' && <ImportDialog book={book} user={user} onClose={close} onOpenAlbum={chooseAlbum} />}
     {modal?.type === 'item' && <Dialog title={modal.isNew ? `הוספת ${itemNames[modal.item.data.kind]}` : `עריכת ${itemNames[modal.item.data.kind]}`} wide={modal.item.data.kind === 'photo'} onClose={close}>

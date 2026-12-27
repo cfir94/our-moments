@@ -1,0 +1,65 @@
+export const videoLimit = 50_000_000
+export const videoAccept = 'video/mp4,video/quicktime,video/webm,.mp4,.m4v,.mov,.webm'
+const formats = {
+  'video/mp4': 'mp4',
+  'video/quicktime': 'mov',
+  'video/webm': 'webm',
+}
+const extensions = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm' }
+
+export function videoFormat(file) {
+  const type = formats[file.type] ? file.type : extensions[file.name.split('.').pop()?.toLowerCase()]
+  return type ? { type, extension: formats[type] } : null
+}
+
+export function previewVideo(file, format) {
+  return new Promise(resolve => {
+    const video = document.createElement('video')
+    const source = URL.createObjectURL(file.slice(0, file.size, format.type))
+    let finished = false
+    let aspect = 16 / 9
+    let duration
+    function finish(poster) {
+      if (finished) return
+      finished = true
+      clearTimeout(timer)
+      video.onloadeddata = video.onloadedmetadata = video.onerror = null
+      video.removeAttribute('src')
+      video.load()
+      URL.revokeObjectURL(source)
+      resolve({ aspect, duration, poster })
+    }
+    const timer = setTimeout(finish, 4500)
+    video.preload = 'auto'
+    video.muted = true
+    video.playsInline = true
+    video.onloadedmetadata = () => {
+      if (video.videoWidth && video.videoHeight) aspect = video.videoWidth / video.videoHeight
+      if (Number.isFinite(video.duration)) duration = video.duration
+    }
+    video.onerror = () => finish()
+    video.onloadeddata = () => {
+      if (!video.videoWidth || !video.videoHeight) {
+        finish()
+        return
+      }
+      const scale = Math.min(1, 850 / Math.max(video.videoWidth, video.videoHeight))
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.max(1, Math.round(video.videoWidth * scale))
+      canvas.height = Math.max(1, Math.round(video.videoHeight * scale))
+      try {
+        canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height)
+        canvas.toBlob(finish, 'image/jpeg', .84)
+      } catch {
+        finish()
+      }
+    }
+    video.src = source
+  })
+}
+
+export function formatDuration(duration) {
+  if (!Number.isFinite(duration)) return null
+  const total = Math.floor(duration)
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
+}

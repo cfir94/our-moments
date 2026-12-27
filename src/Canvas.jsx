@@ -1,41 +1,47 @@
 import React, { useEffect, useId, useRef, useState } from 'react'
-import { Image, Plus } from 'lucide-react'
+import { Image, Play, Plus } from 'lucide-react'
 import { clamp, height, itemNames, photoSrc, width } from './model'
 import { localPhoto, privatePhoto, supabase } from './storage'
 import { imageStyle } from './photoEdits'
 import { DrawingSurface, SavedDrawing } from './Drawing'
+import { formatDuration } from './video'
 
-export function usePhoto(data) {
-  const [source, setSource] = useState('')
+export function useMediaSource(path, resolvePrivate, renewMs) {
+  const [source, setSource] = useState(null)
   useEffect(() => {
-    if (data?.asset || !data?.path) return
+    if (!path) return
     let active = true
     let objectUrl
     async function fetchPhoto() {
       try {
         if (supabase) {
-          const signed = await privatePhoto(data.path)
-          if (active) setSource(signed)
+          const signed = await resolvePrivate(path)
+          if (active) setSource({ path, url: signed })
         } else {
-          const blob = await localPhoto(data.path)
+          const blob = await localPhoto(path)
           if (blob && active) {
             objectUrl = URL.createObjectURL(blob)
-            setSource(objectUrl)
+            setSource({ path, url: objectUrl })
           }
         }
       } catch {
-        if (active) setSource('')
+        if (active) setSource({ path, url: null })
       }
     }
     fetchPhoto()
-    const timer = supabase ? setInterval(fetchPhoto, 540000) : null
+    const timer = supabase && renewMs ? setInterval(fetchPhoto, renewMs) : null
     return () => {
       active = false
       if (timer) clearInterval(timer)
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  }, [data?.asset, data?.path])
-  return data?.asset ? photoSrc(data.asset) : source
+  }, [path, resolvePrivate, renewMs])
+  return source?.path === path ? source : null
+}
+
+export function usePhoto(data) {
+  const source = useMediaSource(data?.asset ? null : data?.path, privatePhoto, 540000)
+  return data?.asset ? photoSrc(data.asset) : source?.url
 }
 
 export function Photo({ data, sourceOverride }) {
@@ -60,6 +66,8 @@ export function Photo({ data, sourceOverride }) {
 
 function Piece({ item, stack, selected, draft, onPointerDown, onEdit, onActivate, onKeyDown, viewing }) {
   const data = { ...item.data, ...draft }
+  const isMedia = data.kind === 'photo' || data.kind === 'video'
+  const duration = formatDuration(data.duration)
   const style = {
     left: data.x, top: data.y, width: data.w, height: data.h, zIndex: stack,
     transform: `rotate(${data.rotation}deg)`, '--ink': data.color,
@@ -72,16 +80,23 @@ function Piece({ item, stack, selected, draft, onPointerDown, onEdit, onActivate
       role="button"
       tabIndex={0}
       aria-label={`${itemNames[data.kind]} ${data.label || data.text || ''}`}
-      aria-pressed={data.kind === 'photo' ? undefined : selected}
-      aria-haspopup={data.kind === 'photo' ? 'dialog' : undefined}
+      aria-pressed={isMedia ? undefined : selected}
+      aria-haspopup={isMedia ? 'dialog' : undefined}
       data-item={item.id}
       onPointerDown={event => onPointerDown(event, item)}
-      onDoubleClick={data.kind === 'photo' ? undefined : () => onEdit(item)}
+      onDoubleClick={isMedia ? undefined : () => onEdit(item)}
       onClick={event => onActivate(item, event.currentTarget)}
       onKeyDown={event => onKeyDown(event, item)}
     >
       {data.tape && <span className="tape" aria-hidden="true" />}
-      {data.kind === 'photo' ? <><div className="photograph"><Photo data={data} /></div><span className="photo-label">{data.label}</span></> : <span className="piece-text" dir="auto">{data.text}</span>}
+      {isMedia ? <>
+        <div className="photograph">
+          <Photo data={data} />
+          {data.kind === 'video' && <><span className="video-play" aria-hidden="true"><Play size={29} fill="currentColor" /></span>
+            {duration && <span className="video-duration" dir="ltr">{duration}</span>}</>}
+        </div>
+        <span className="photo-label">{data.label || (data.kind === 'video' ? 'סרטון' : '')}</span>
+      </> : <span className="piece-text" dir="auto">{data.text}</span>}
     </div>
   )
 }
@@ -95,6 +110,7 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
   const [draft, setDraft] = useState(null)
   const [dropping, setDropping] = useState(false)
   const [erased, setErased] = useState([])
+  const [movingDrawing, setMovingDrawing] = useState(null)
   const drawingItems = items.filter(item => item.data.kind === 'drawing')
   const extendsTo = items.reduce((bottom, item) => Math.max(bottom, item.data.y + item.data.h + 36), height)
   const paperHeight = Math.max(extendsTo, Math.ceil(screenHeight * .72 / scale))
@@ -119,7 +135,10 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
   }, [pageId])
 
   useEffect(() => {
-    if (!drawing) setErased([])
+    if (!drawing) {
+      setErased([])
+      setMovingDrawing(null)
+    }
   }, [drawing])
 
   function start(event, item) {
@@ -166,14 +185,14 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
       return
     }
     onSelect(item.id)
-    if (item.data.kind === 'photo') onView(item, element.querySelector('.photograph'))
+    if (item.data.kind === 'photo' || item.data.kind === 'video') onView(item, element.querySelector('.photograph'))
   }
 
   function keyDown(event, item) {
     const steps = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
     if (event.key === 'Enter') {
       event.preventDefault()
-      if (item.data.kind === 'photo') activate(item, event.currentTarget)
+      if (item.data.kind === 'photo' || item.data.kind === 'video') activate(item, event.currentTarget)
       else onEdit(item)
     } else if (event.key === ' ') {
       event.preventDefault()
@@ -206,13 +225,13 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
       <div className="canvas-paper" ref={paperRef} style={{ width, height: paperHeight, transform: `scale(${scale})` }} dir="ltr">
         {[...items].sort((a, b) => a.data.z - b.data.z).map((item, index) => {
           if (item.data.kind === 'drawing') {
-            return drawing && erased.includes(item.id) ? null : <SavedDrawing key={item.id} item={item} stack={index + 1} />
+            return drawing && erased.includes(item.id) ? null : <SavedDrawing key={item.id} item={item} stack={index + 1} preview={movingDrawing?.id === item.id ? movingDrawing : null} />
           }
           return <Piece key={item.id} item={item} stack={index + 1} selected={selected === item.id} draft={draft?.id === item.id ? { x: draft.x, y: draft.y } : null}
             onPointerDown={start} onEdit={onEdit} onActivate={activate} onKeyDown={keyDown} viewing={viewing === item.id} />
         })}
         {drawing && <DrawingSurface key={pageId} settings={drawing} drawings={drawingItems} onDraw={onDraw} paperHeight={paperHeight}
-          onErase={onErase} onErasePreview={setErased} stack={items.length + 1} />}
+          onErase={onErase} onErasePreview={setErased} onMove={onChange} onMovePreview={setMovingDrawing} stack={items.length + 1} />}
       </div>
       {!items.length && !drawing && <div className="canvas-empty" dir="rtl">
         <div className="empty-mark"><Image size={28} strokeWidth={1.5} /></div>
