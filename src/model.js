@@ -89,7 +89,7 @@ export function newItem(kind, pageId, items, extra = {}) {
     page_id: pageId,
     created_at: new Date().toISOString(),
     data: {
-      kind, x: width / 2 - box.w / 2 + offset, y: height / 2 - box.h / 2 + offset,
+      kind, x: width / 2 - (extra.w ?? box.w) / 2 + offset, y: height / 2 - (extra.h ?? box.h) / 2 + offset,
       z: Math.max(0, ...items.map(item => item.data.z)) + 1, ...box, ...extra,
     },
   }

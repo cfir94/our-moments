@@ -5,6 +5,7 @@ import {
   NotebookPen, Pencil, PencilLine, Plus, Sparkles, StickyNote, Trash2, Type, Video,
 } from 'lucide-react'
 import Canvas from './Canvas'
+import { photoFrame } from './photoEdits'
 import PhotoViewer from './PhotoViewer'
 import Library, { NoteForm } from './Library'
 import ImportDialog from './ImportDialog'
@@ -253,8 +254,9 @@ function Scrapbook({ user }) {
           }, nextItems)
         } else {
           setUploadProgress(null)
-          path = await savePhoto(await prepareImage(file), user)
-          item = makeItem('photo', { path }, nextItems)
+          const { image, aspect } = await prepareImage(file)
+          path = await savePhoto(image, user)
+          item = makeItem('photo', { path, aspect, ...photoFrame(aspect) }, nextItems)
         }
         await book.insert('items', item)
         nextItems.push(item)

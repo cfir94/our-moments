@@ -159,12 +159,11 @@ export async function prepareImage(file) {
     context.fillRect(0, 0, canvas.width, canvas.height)
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
     const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.89))
-    if (!blob || !['image/webp', 'image/jpeg'].includes(blob.type)) {
-      const jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.88))
-      if (!jpeg) throw new Error('לא הצלחנו לקרוא את התמונה')
-      return jpeg
-    }
-    return blob
+    const image = blob && ['image/webp', 'image/jpeg'].includes(blob.type)
+      ? blob
+      : await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.88))
+    if (!image) throw new Error('לא הצלחנו לקרוא את התמונה')
+    return { image, aspect: canvas.width / canvas.height }
   } finally {
     bitmap.close()
   }

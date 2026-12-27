@@ -11,6 +11,14 @@ export const defaultEdits = {
   red: 100, green: 100, blue: 100, zoom: 100, horizontal: 0, vertical: 0,
 }
 
+export function photoFrame(aspect, maxWidth = 320, maxHeight = 350) {
+  const imageWidth = Math.min(maxWidth - 24, (maxHeight - 60) * aspect)
+  return {
+    w: Math.max(104, Math.round(imageWidth) + 24),
+    h: Math.max(90, Math.round(imageWidth / aspect) + 60),
+  }
+}
+
 export function imageStyle(values, filterId) {
   const edit = { ...defaultEdits, ...values }
   const usesRgb = edit.red !== 100 || edit.green !== 100 || edit.blue !== 100

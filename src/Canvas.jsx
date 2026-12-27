@@ -50,6 +50,7 @@ export function Photo({ data, sourceOverride }) {
   const filterId = useId()
   const { edit, usesRgb, style } = imageStyle(data.edits, filterId)
   if (!source) return <div className="photo-placeholder"><Image size={25} /></div>
+  const objectFit = data.kind === 'video' || edit.zoom > 100 ? 'cover' : 'contain'
   return <div className="photo-render">
     {usesRgb && <svg width="0" height="0" className="rgb-filter" aria-hidden="true"><defs>
       <filter id={filterId} colorInterpolationFilters="sRGB">
@@ -60,7 +61,7 @@ export function Photo({ data, sourceOverride }) {
         </feComponentTransfer>
       </filter>
     </defs></svg>}
-    <img alt={data.label || 'תמונה מהאלבום'} src={source} style={style} draggable="false" />
+    <img alt={data.label || 'תמונה מהאלבום'} src={source} style={{ ...style, objectFit }} draggable="false" />
   </div>
 }
 

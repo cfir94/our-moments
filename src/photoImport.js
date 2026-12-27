@@ -2,6 +2,7 @@ import { BlobReader, BlobWriter, ZipReader } from '@zip.js/zip.js'
 import { parse } from 'exifr'
 import { newItem, themes } from './model'
 import { prepareImage, removePhoto, savePhoto } from './storage'
+import { photoFrame } from './photoEdits'
 import placesUrl from './data/geonames-places.json?url'
 
 const unknown = 'מיקום שלא זוהה'
@@ -166,10 +167,14 @@ export async function importPhotos(plan, book, user, onProgress) {
       const pageId = crypto.randomUUID()
       for (const photo of photos.slice(start, start + photoLayouts.length)) {
         try {
-          const file = await prepareImage(await photo.read())
-          const path = await savePhoto(file, user)
-          const layout = photoLayouts[rows.length]
-          rows.push(newItem('photo', pageId, rows, { path, importHash: photo.hash, w: 404, h: 240, ...layout }))
+          const { image, aspect } = await prepareImage(await photo.read())
+          const path = await savePhoto(image, user)
+          const { x, y, rotation } = photoLayouts[rows.length]
+          const frame = photoFrame(aspect, 404, 240)
+          rows.push(newItem('photo', pageId, rows, {
+            path, aspect, importHash: photo.hash, ...frame, rotation,
+            x: x + Math.round((404 - frame.w) / 2), y: y + Math.round((240 - frame.h) / 2),
+          }))
         } catch {
           failed++
         }

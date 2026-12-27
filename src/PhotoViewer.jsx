@@ -4,7 +4,7 @@ import { Photo, useMediaSource } from './Canvas'
 import { privateVideo } from './storage'
 import { width } from './model'
 
-function originTransform(origin, destination, angle) {
+function originTransform(origin, destination, angle, visibleAspect) {
   if (!origin?.isConnected) return 'scale(.94)'
   const from = origin.getBoundingClientRect()
   const to = destination.getBoundingClientRect()
@@ -12,8 +12,10 @@ function originTransform(origin, destination, angle) {
   const scale = paper ? paper.getBoundingClientRect().width / width : 1
   const x = from.left + from.width / 2 - to.left - to.width / 2
   const y = from.top + from.height / 2 - to.top - to.height / 2
-  const sx = origin.offsetWidth * scale / to.width
-  const sy = origin.offsetHeight * scale / to.height
+  const visibleWidth = visibleAspect ? Math.min(origin.offsetWidth, origin.offsetHeight * visibleAspect) : origin.offsetWidth
+  const visibleHeight = visibleAspect ? visibleWidth / visibleAspect : origin.offsetHeight
+  const sx = visibleWidth * scale / to.width
+  const sy = visibleHeight * scale / to.height
   return `translate(${x}px, ${y}px) rotate(${angle}deg) scale(${sx}, ${sy})`
 }
 
@@ -38,8 +40,11 @@ export default function PhotoViewer({ item, origin, onClose, onEdit }) {
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const duration = reduceMotion ? 0 : 340
   const isVideo = item.data.kind === 'video'
-  const ratio = isVideo ? item.data.aspect || 16 / 9 : origin.offsetWidth / origin.offsetHeight || 1.35
-  const source = origin.querySelector('img')?.currentSrc
+  const image = origin.querySelector('img')
+  const fullPhoto = !isVideo && !(item.data.edits?.zoom > 100)
+  const visibleAspect = fullPhoto ? (image?.naturalWidth / image?.naturalHeight || item.data.aspect) : undefined
+  const ratio = isVideo ? item.data.aspect || 16 / 9 : visibleAspect || origin.offsetWidth / origin.offsetHeight || 1.35
+  const source = image?.currentSrc
 
   useEffect(() => {
     const element = dialog.current
@@ -47,7 +52,7 @@ export default function PhotoViewer({ item, origin, onClose, onEdit }) {
     if (duration && picture.current.animate) {
       const entrance = { duration, easing: 'cubic-bezier(.22,.77,.2,1)', fill: 'both' }
       animations.current = [
-        picture.current.animate([{ transform: originTransform(origin, destination.current, item.data.rotation) }, { transform: 'none' }], entrance),
+        picture.current.animate([{ transform: originTransform(origin, destination.current, item.data.rotation, visibleAspect) }, { transform: 'none' }], entrance),
         backdrop.current.animate([{ opacity: 0 }, { opacity: 1 }], entrance),
       ]
     }
@@ -75,7 +80,7 @@ export default function PhotoViewer({ item, origin, onClose, onEdit }) {
     animations.current.forEach(animation => animation.cancel())
     const exit = { duration: 260, easing: 'cubic-bezier(.4,0,.28,1)', fill: 'both' }
     animations.current = [
-      picture.current.animate([{ transform }, { transform: originTransform(origin, destination.current, item.data.rotation) }], exit),
+      picture.current.animate([{ transform }, { transform: originTransform(origin, destination.current, item.data.rotation, visibleAspect) }], exit),
       backdrop.current.animate([{ opacity }, { opacity: 0 }], exit),
     ]
     Promise.allSettled(animations.current.map(animation => animation.finished)).then(done)
