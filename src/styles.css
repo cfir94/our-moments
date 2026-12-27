@@ -41,9 +41,9 @@ button svg { flex: none; }
 .brand { display: flex; align-items: center; gap: 11px; padding: 0; justify-self: start; font: 400 clamp(19px, 1.9vw, 28px)/1.1 var(--hand); text-align: start; }
 .brand-mark {
   width: 41px; height: 41px; border-radius: 14px; background: #f5e4ea; color: #a35977;
-  display: inline-grid; place-items: center; flex: none;
+  display: inline-grid; place-items: center; flex: none; overflow: hidden;
 }
-.brand-mark img { height: 100%; border-radius: inherit; object-fit: contain; }
+.brand-mark img { width: 100%; height: 100%; object-fit: cover; }
 .main-nav { display: flex; height: 100%; align-items: center; gap: 8px; }
 .main-nav button { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 9px; color: #79666b; font-weight: 700; white-space: nowrap; }
 .main-nav button:hover, .main-nav .current { color: var(--accent-dark); background: #f8eaf0; }

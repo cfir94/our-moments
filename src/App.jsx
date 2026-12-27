@@ -5,6 +5,7 @@ import {
   NotebookPen, Pencil, PencilLine, Plus, Sparkles, StickyNote, Trash2, Type, Video,
 } from 'lucide-react'
 import Canvas, { useMediaSource } from './Canvas'
+import { prepareAppIcon } from './appIcon'
 import { photoFrame } from './photoEdits'
 import PhotoViewer from './PhotoViewer'
 import Library, { NoteForm } from './Library'
@@ -29,10 +30,35 @@ const tools = [
 
 function Header({ title, view, go, user, people, icon, savingIcon, chooseIcon }) {
   const [account, setAccount] = useState(false)
+  const [thumbnail, setThumbnail] = useState(null)
+  useEffect(() => {
+    if (!icon) return
+    const request = new AbortController()
+    let croppedUrl
+    async function loadThumbnail() {
+      try {
+        const response = await fetch(icon, { signal: request.signal })
+        if (!response.ok) throw new Error('Icon unavailable')
+        const original = await response.blob()
+        const cropped = await prepareAppIcon(original, true)
+        if (request.signal.aborted) return
+        if (cropped !== original) croppedUrl = URL.createObjectURL(cropped)
+        setThumbnail({ icon, url: croppedUrl ?? icon })
+      } catch {
+        if (!request.signal.aborted) setThumbnail({ icon, url: icon })
+      }
+    }
+    loadThumbnail()
+    return () => {
+      request.abort()
+      if (croppedUrl) URL.revokeObjectURL(croppedUrl)
+    }
+  }, [icon])
+  const thumbnailUrl = thumbnail?.icon === icon ? thumbnail?.url : null
   return <header className={`site-header ${view === 'editor' ? 'inside-album' : ''}`}>
     <div className="header-content">
       <button className="brand" onClick={go}>
-        <span className="brand-mark">{icon ? <img src={icon} alt="" /> : <BookHeart size={23} strokeWidth={1.65} />}</span>
+        <span className="brand-mark">{thumbnailUrl ? <img src={thumbnailUrl} alt="" /> : <BookHeart size={23} strokeWidth={1.65} />}</span>
         <span>{title}</span>
       </button>
       {view !== 'editor' && <nav className="main-nav" aria-label="ניווט ראשי">

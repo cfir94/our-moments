@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { prepareAppIcon } from './appIcon'
 import { production } from './production'
 import { sample } from './model'
 import { videoLimit } from './video'
@@ -54,24 +55,7 @@ export async function saveAppIcon(file, user) {
   if (!file.type.startsWith('image/') || file.size > 30 * 1024 * 1024) {
     throw new Error('בחרו תמונה בגודל של עד 30 מ״ב.')
   }
-  const bitmap = await createImageBitmap(file)
-  const canvas = document.createElement('canvas')
-  const size = 180
-  canvas.width = size
-  canvas.height = size
-  try {
-    const context = canvas.getContext('2d')
-    const scale = size / Math.max(bitmap.width, bitmap.height)
-    const width = bitmap.width * scale
-    const height = bitmap.height * scale
-    context.fillStyle = '#fcf9f6'
-    context.fillRect(0, 0, size, size)
-    context.drawImage(bitmap, (size - width) / 2, (size - height) / 2, width, height)
-  } finally {
-    bitmap.close()
-  }
-  const icon = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
-  if (!icon) throw new Error('לא הצלחנו להכין אייקון מהתמונה.')
+  const icon = await prepareAppIcon(file)
   const path = `${user?.id ?? 'local'}/${crypto.randomUUID()}.png`
   if (!supabase) {
     await local(store => store.put(icon, path), 'readwrite')
