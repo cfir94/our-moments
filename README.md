@@ -18,4 +18,4 @@ npm run dev
 - ממשק הייצור מתחבר לפרויקט Supabase לפי `src/production.js`. הקובץ מכיל כתובת ומפתח publishable, שמיועד לשימוש בדפדפן.
 - התמונות נשמרות באחסון פרטי. הרשאות PostgreSQL ו־Storage נותנות גישה לחשבונות מאומתים שכתובותיהם הוגדרו ב־`scrapbook_private.editors`.
 - להקמת פרויקט Supabase חדש מריצים את `supabase/schema.sql`, מוסיפים שורת כותרת ל־`public.scrapbook_settings`, מוסיפים את הכתובות המורשות לטבלה הפרטית, ויוצרים חשבונות מאומתים ב־Authentication → Users. את הסיסמאות קובעים בדשבורד Supabase.
-- ב־GitHub פותחים **Settings → Pages** ובוחרים **GitHub Actions**. ה־workflow מפרסם אוטומטית אחרי push לענף `main`. אפשר גם להריץ אותו מתוך מסך **Actions**.
+- GitHub Pages מפרסם את הגרסה הבנויה משורש הענף `main`. אחרי עריכה בקוד המקור, מריצים `npm run prepare:pages` ומוסיפים לקומיט את `index.html`, `site-assets/` ו־`photos/` שנוצרו. סקריפט הפיתוח ממשיך לטעון את הקוד מתוך `src/`.
