@@ -110,6 +110,15 @@ export function useScrapbook(user, notify) {
     )
   }
 
+  function removeDrawings(ids) {
+    const data = current.current
+    const removing = new Set(ids)
+    return change(
+      { ...data, items: data.items.filter(row => row.data.kind !== 'drawing' || !removing.has(row.id)) },
+      () => supabase.from('items').delete().in('id', ids).eq('data->>kind', 'drawing'),
+    )
+  }
+
   function updateItem(id, patch) {
     const item = current.current.items.find(row => row.id === id)
     if (!item) return Promise.resolve()
@@ -120,5 +129,5 @@ export function useScrapbook(user, notify) {
     )
   }
 
-  return { records, status, saving, refresh, createAlbum, insert, insertMany, update, remove, updateItem }
+  return { records, status, saving, refresh, createAlbum, insert, insertMany, update, remove, removeDrawings, updateItem }
 }

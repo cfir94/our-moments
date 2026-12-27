@@ -2,10 +2,12 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpToLine, BookHeart, BookOpen, Check, ChevronDown, ChevronLeft,
   ChevronRight, Cloud, CloudOff, Heart, ImagePlus, Layers2, LockKeyhole, LogOut, MapPin, MoreHorizontal,
-  Move, NotebookPen, Pencil, Plus, Sparkles, StickyNote, Trash2, Type,
+  Move, NotebookPen, Pencil, PencilLine, Plus, Sparkles, StickyNote, Trash2, Type,
 } from 'lucide-react'
 import Canvas, { Photo } from './Canvas'
 import ImportDialog from './ImportDialog'
+import { DrawingTools } from './Drawing'
+import { inks, makeDrawing } from './drawing'
 import { AlbumForm, Dialog, ItemForm, Login, PageForm, StickerPicker, Swatches } from './Dialogs'
 import { demoTitle, itemNames, newItem, themes } from './model'
 import { prepareImage, removePhoto, savePhoto, supabase } from './storage'
@@ -16,6 +18,7 @@ const tools = [
   { kind: 'text', label: 'טקסט', icon: Type },
   { kind: 'note', label: 'פתקית', icon: StickyNote },
   { kind: 'sticker', label: 'סטיקר', icon: Sparkles },
+  { kind: 'drawing', label: 'ציור', icon: PencilLine },
 ]
 
 function Thumb({ items, theme }) {
@@ -127,6 +130,9 @@ function Scrapbook({ user }) {
   const [selected, setSelected] = useState(null)
   const [modal, setModal] = useState(null)
   const [uploading, setUploading] = useState(false)
+  const [drawing, setDrawing] = useState(false)
+  const [brush, setBrush] = useState({ tool: 'pen', color: inks[0].value, lineWidth: 6, penOnly: false })
+  const [drawnHere, setDrawnHere] = useState([])
   const fileInput = useRef(null)
   const { records, status, saving } = book
   const album = records.albums.find(entry => entry.id === albumId) ?? records.albums[0]
@@ -135,6 +141,7 @@ function Scrapbook({ user }) {
   const pageIndex = pages.findIndex(entry => entry.id === page?.id)
   const items = records.items.filter(item => item.page_id === page?.id)
   const selectedItem = items.find(item => item.id === selected)
+  const lastDrawing = drawnHere.findLast(id => items.some(item => item.id === id))
   const theme = themes.find(option => option.id === album?.theme) ?? themes[0]
   const title = records.title ?? demoTitle
   const people = records.people ?? (import.meta.env.VITE_DEMO_PRIVATE_TITLE ? ['שירה', 'כפיר'] : ['אור', 'גל'])
@@ -143,12 +150,14 @@ function Scrapbook({ user }) {
   const close = () => setModal(null)
   const doChange = promise => promise.catch(() => {})
   function chooseAlbum(id) {
+    setDrawing(false)
     setAlbumId(id)
     setPageId(null)
     setSelected(null)
     setView('editor')
   }
   function choosePage(id) {
+    setDrawing(false)
     setPageId(id)
     setSelected(null)
   }
@@ -179,11 +188,27 @@ function Scrapbook({ user }) {
     return item
   }
   function action(kind) {
+    if (kind === 'drawing') {
+      setSelected(null)
+      setDrawing(!drawing)
+      return
+    }
+    setDrawing(false)
     if (kind === 'photo') setModal({ type: 'upload' })
     if (kind === 'sticker') setModal({ type: 'stickers' })
     if (kind === 'note' || kind === 'text') {
       setModal({ type: 'item', item: newItem(kind, page.id, items), isNew: true })
     }
+  }
+  function saveDrawing(stroke) {
+    const item = makeDrawing(page.id, items, stroke)
+    setDrawnHere(previous => [...previous, item.id])
+    doChange(book.insert('items', item))
+  }
+  function eraseDrawings(ids) {
+    const removing = new Set(ids)
+    setDrawnHere(previous => previous.filter(id => !removing.has(id)))
+    doChange(book.removeDrawings(ids))
   }
   function edit(item) {
     setSelected(item.id)
@@ -266,10 +291,13 @@ function Scrapbook({ user }) {
             </div>
             <div className="editor-board" style={{ '--paper': theme.paper, '--paper-dot': theme.ink }}>
               <div className="toolbar" aria-label="הוספת פריטים">
-                {tools.map(({ kind, label, icon: Icon }) => <button key={kind} disabled={kind === 'photo' && uploading} onClick={() => action(kind)} className={`tool-button tool-${kind}`}><Icon size={17} strokeWidth={1.75} /> {label}</button>)}
+                {tools.map(({ kind, label, icon: Icon }) => <button key={kind} disabled={kind === 'photo' && uploading} onClick={() => action(kind)} aria-pressed={kind === 'drawing' ? drawing : undefined} className={`tool-button tool-${kind}`}><Icon size={17} strokeWidth={1.75} /> {label}</button>)}
               </div>
+              {drawing && <DrawingTools settings={brush} update={patch => setBrush(current => ({ ...current, ...patch }))}
+                canUndo={Boolean(lastDrawing)} undo={() => eraseDrawings([lastDrawing])} finish={() => setDrawing(false)} />}
               <Canvas items={items} selected={selected} onSelect={setSelected} pageId={page.id}
-                onChange={(id, patch) => doChange(book.updateItem(id, patch))} onEdit={edit} onUpload={() => action('photo')} onDrop={upload} />
+                onChange={(id, patch) => doChange(book.updateItem(id, patch))} onEdit={edit} onUpload={() => action('photo')} onDrop={upload}
+                drawing={drawing ? brush : null} onDraw={saveDrawing} onErase={eraseDrawings} />
             </div>
             <div className="editor-bottom">
               {selectedItem ? <div className="selection-tools" aria-label="עריכת פריט">
@@ -277,7 +305,7 @@ function Scrapbook({ user }) {
                 <button className="icon-button small" onClick={() => doChange(book.updateItem(selected, { z: Math.max(...items.map(item => item.data.z)) + 1 }))} title="העברה קדימה" aria-label="העברה קדימה"><ArrowUpToLine size={16} /></button>
                 <button className="icon-button small" onClick={() => doChange(book.updateItem(selected, { z: Math.min(...items.map(item => item.data.z)) - 1 }))} title="העברה אחורה" aria-label="העברה אחורה"><ArrowDownToLine size={16} /></button>
                 <button className="icon-button small" onClick={() => setModal({ type: 'delete', item: selectedItem })} title="מחיקה" aria-label="מחיקת פריט"><Trash2 size={16} /></button>
-              </div> : <span className="canvas-tip"><Move size={14} /> גררו פריטים כדי לסדר את העמוד</span>}
+              </div> : <span className="canvas-tip">{drawing ? <><PencilLine size={14} /> אפשר לצייר ישר על העמוד</> : <><Move size={14} /> גררו פריטים כדי לסדר את העמוד</>}</span>}
               <div className="pagination">
                 <button className="icon-button small" disabled={pageIndex < 1} aria-label="העמוד הקודם" onClick={() => choosePage(pages[pageIndex - 1].id)}><ChevronRight size={19} /></button>
                 <span>עמוד {pageIndex + 1} מתוך {pages.length}</span>

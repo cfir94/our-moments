@@ -47,7 +47,10 @@ create table public.items (
   created_at timestamptz not null default now(),
   data jsonb not null check (
     jsonb_typeof(data) = 'object'
-    and data ? 'kind' and data ->> 'kind' in ('photo', 'note', 'text', 'sticker')
+    and data ? 'kind' and data ->> 'kind' in ('photo', 'note', 'text', 'sticker', 'drawing')
+    and case when data ->> 'kind' = 'drawing' then
+      data ?& array['points', 'color', 'lineWidth', 'x', 'y', 'w', 'h', 'z'] and jsonb_typeof(data -> 'points') = 'array'
+    else true end
     and octet_length(data::text) <= 12000
   )
 );

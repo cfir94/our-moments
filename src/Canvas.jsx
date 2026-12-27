@@ -3,6 +3,7 @@ import { Image, Plus } from 'lucide-react'
 import { clamp, height, itemNames, photoSrc, width } from './model'
 import { localPhoto, privatePhoto, supabase } from './storage'
 import { imageStyle } from './photoEdits'
+import { DrawingSurface, SavedDrawing } from './Drawing'
 
 export function usePhoto(data) {
   const [source, setSource] = useState('')
@@ -83,12 +84,14 @@ function Piece({ item, stack, selected, draft, onPointerDown, onEdit, onSelect, 
   )
 }
 
-export default function Canvas({ items, selected, onSelect, onChange, onEdit, onUpload, onDrop, pageId }) {
+export default function Canvas({ items, selected, onSelect, onChange, onEdit, onUpload, onDrop, pageId, drawing, onDraw, onErase }) {
   const frame = useRef(null)
   const gesture = useRef(null)
   const [scale, setScale] = useState(1)
   const [draft, setDraft] = useState(null)
   const [dropping, setDropping] = useState(false)
+  const [erased, setErased] = useState([])
+  const drawingItems = items.filter(item => item.data.kind === 'drawing')
 
   useEffect(() => {
     const element = frame.current
@@ -101,6 +104,10 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
     gesture.current = null
     setDraft(null)
   }, [pageId])
+
+  useEffect(() => {
+    if (!drawing) setErased([])
+  }, [drawing])
 
   function start(event, item) {
     if (event.button !== 0 || !event.isPrimary) return
@@ -169,12 +176,17 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
       onDrop={event => { event.preventDefault(); setDropping(false); onDrop(event.dataTransfer.files) }}
     >
       <div className="canvas-paper" style={{ width, height, transform: `scale(${scale})` }} dir="ltr">
-        {[...items].sort((a, b) => a.data.z - b.data.z).map((item, index) => (
-          <Piece key={item.id} item={item} stack={index + 1} selected={selected === item.id} draft={draft?.id === item.id ? { x: draft.x, y: draft.y } : null}
+        {[...items].sort((a, b) => a.data.z - b.data.z).map((item, index) => {
+          if (item.data.kind === 'drawing') {
+            return drawing && erased.includes(item.id) ? null : <SavedDrawing key={item.id} item={item} stack={index + 1} />
+          }
+          return <Piece key={item.id} item={item} stack={index + 1} selected={selected === item.id} draft={draft?.id === item.id ? { x: draft.x, y: draft.y } : null}
             onPointerDown={start} onEdit={onEdit} onSelect={onSelect} onKeyDown={keyDown} />
-        ))}
+        })}
+        {drawing && <DrawingSurface key={pageId} settings={drawing} drawings={drawingItems} onDraw={onDraw}
+          onErase={onErase} onErasePreview={setErased} stack={items.length + 1} />}
       </div>
-      {!items.length && <div className="canvas-empty" dir="rtl">
+      {!items.length && !drawing && <div className="canvas-empty" dir="rtl">
         <div className="empty-mark"><Image size={28} strokeWidth={1.5} /></div>
         <h2>עמוד חדש לסיפור שלכם</h2>
         <button className="secondary" onClick={onUpload}><Plus size={16} /> הוספת תמונות</button>
