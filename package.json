@@ -10,7 +10,11 @@
     "prepare:pages": "npm run build && node scripts/prepare-pages.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/rubik": "6.0.0",
+    "@fontsource/david-libre": "6.0.1",
     "@supabase/supabase-js": "2.121.0",
+    "@zip.js/zip.js": "2.29.0",
+    "exifr": "7.1.3",
     "lucide-react": "^1.96.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

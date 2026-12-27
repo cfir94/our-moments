@@ -22,7 +22,7 @@ const starter = [
   { kind: 'photo', asset: 'coast', label: 'פוזיטנו, איטליה', x: 60, y: 77, w: 392, h: 333, rotation: -7, tape: true },
   { kind: 'photo', asset: 'coffee', label: 'בוקר בלי למהר', x: 441, y: 307, w: 278, h: 233, rotation: 7 },
   { kind: 'note', text: 'ימים של שמש,\nקפה מול הים\nושנינו יחד ♡', x: 663, y: 75, w: 234, h: 197, rotation: 7, color: '#f6e4a8', tape: true },
-  { kind: 'text', text: 'הקיץ שלנו', x: 528, y: 138, w: 172, h: 70, rotation: -12, color: '#9a4e6d', font: 'hand', size: 49 },
+  { kind: 'text', text: 'הקיץ שלנו', x: 475, y: 138, w: 182, h: 70, rotation: -12, color: '#9a4e6d', font: 'hand', size: 40 },
   { kind: 'sticker', text: '♡', x: 768, y: 333, w: 116, h: 106, rotation: -15, color: '#bd6a89' },
   { kind: 'sticker', text: '✧', x: 867, y: 337, w: 58, h: 61, rotation: 9, color: '#cb8da2' },
   { kind: 'sticker', text: '✦', x: 500, y: 49, w: 56, h: 60, rotation: 3, color: '#c7849c' },

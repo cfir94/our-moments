@@ -12,10 +12,10 @@ export function Dialog({ title, children, onClose, wide = false }) {
     element.showModal()
     return () => element.close()
   }, [])
-  return <dialog ref={dialog} className={wide ? 'wide-dialog' : ''} onCancel={event => { event.preventDefault(); onClose() }}
-    onClick={event => { if (event.target === event.currentTarget) onClose() }}>
+  return <dialog ref={dialog} className={wide ? 'wide-dialog' : ''} onCancel={event => { event.preventDefault(); onClose?.() }}
+    onClick={event => { if (event.target === event.currentTarget) onClose?.() }}>
     <div className="dialog-inner">
-      <button className="icon-button dialog-close" onClick={onClose} aria-label="סגירה"><X size={19} /></button>
+      {onClose && <button className="icon-button dialog-close" onClick={onClose} aria-label="סגירה"><X size={19} /></button>}
       <h2>{title}</h2>
       {children}
     </div>

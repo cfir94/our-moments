@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpToLine, BookHeart, BookOpen, Check, ChevronDown, ChevronLeft,
-  ChevronRight, Cloud, CloudOff, Heart, ImagePlus, Layers2, LockKeyhole, LogOut, MoreHorizontal,
+  ChevronRight, Cloud, CloudOff, Heart, ImagePlus, Layers2, LockKeyhole, LogOut, MapPin, MoreHorizontal,
   Move, NotebookPen, Pencil, Plus, Sparkles, StickyNote, Trash2, Type,
 } from 'lucide-react'
 import Canvas, { Photo } from './Canvas'
+import ImportDialog from './ImportDialog'
 import { AlbumForm, Dialog, ItemForm, Login, PageForm, StickerPicker, Swatches } from './Dialogs'
 import { demoTitle, itemNames, newItem, themes } from './model'
 import { prepareImage, removePhoto, savePhoto, supabase } from './storage'
@@ -83,11 +84,14 @@ function Sidebar({ album, albums, pages, page, records, theme, chooseAlbum, choo
   </aside>
 }
 
-function AlbumList({ albums, records, open, create }) {
+function AlbumList({ albums, records, open, create, importByPlace }) {
   return <main className="workspace album-library">
     <div className="workspace-heading">
       <div><div className="heading-kicker"><BookOpen size={14} /> הספרייה שלנו</div><h1>האלבומים שלנו</h1></div>
-      <button className="primary" onClick={create}><Plus size={18} /> אלבום חדש</button>
+      <div className="workspace-actions">
+        <button className="secondary" onClick={importByPlace}><MapPin size={17} /> ייבוא לפי מקום</button>
+        <button className="primary" onClick={create}><Plus size={18} /> אלבום חדש</button>
+      </div>
     </div>
     {albums.length ? <div className="album-grid">{albums.map(album => {
       const theme = themes.find(entry => entry.id === album.theme) ?? themes[0]
@@ -240,7 +244,7 @@ function Scrapbook({ user }) {
   return <>
     <Header title={title} view={view} go={setView} user={user} people={people} />
     {view === 'albums' || !album
-      ? <AlbumList albums={records.albums} records={records} open={chooseAlbum} create={() => setModal({ type: 'album' })} />
+      ? <AlbumList albums={records.albums} records={records} open={chooseAlbum} create={() => setModal({ type: 'album' })} importByPlace={() => setModal({ type: 'import' })} />
       : <main className="workspace">
         <div className="workspace-heading">
           <div>
@@ -292,7 +296,11 @@ function Scrapbook({ user }) {
     {modal?.type === 'album' && <Dialog title={modal.album ? 'עריכת אלבום' : 'אלבום חדש'} onClose={close}><AlbumForm album={modal.album} onSave={saveAlbum} /></Dialog>}
     {modal?.type === 'page' && <Dialog title={modal.page ? 'עריכת עמוד' : 'עמוד חדש'} onClose={close}><PageForm page={modal.page} onSave={savePage} /></Dialog>}
     {modal?.type === 'stickers' && <Dialog title="מה נדביק בעמוד?" onClose={close}><StickerPicker onPick={text => { addItem('sticker', { text }); close() }} /></Dialog>}
-    {modal?.type === 'upload' && <Dialog title="הוספת תמונות" onClose={close}><button className="upload-area" onClick={pickFiles}><ImagePlus size={32} strokeWidth={1.5} /><strong>בחירת תמונות מהמכשיר</strong><span>אפשר לבחור כמה תמונות יחד</span></button></Dialog>}
+    {modal?.type === 'upload' && <Dialog title="הוספת תמונות" onClose={close}>
+      <button className="upload-area" onClick={pickFiles}><ImagePlus size={32} strokeWidth={1.5} /><strong>בחירת תמונות מהמכשיר</strong><span>אפשר לבחור כמה תמונות יחד</span></button>
+      <button className="text-action import-link" onClick={() => setModal({ type: 'import' })}><MapPin size={16} /> ייבוא לפי מקום</button>
+    </Dialog>}
+    {modal?.type === 'import' && <ImportDialog book={book} user={user} onClose={close} onOpenAlbum={chooseAlbum} />}
     {modal?.type === 'item' && <Dialog title={modal.isNew ? `הוספת ${itemNames[modal.item.data.kind]}` : `עריכת ${itemNames[modal.item.data.kind]}`} wide={modal.item.data.kind === 'photo'} onClose={close}>
       <ItemForm item={modal.item} onSave={saveItem} onDelete={modal.isNew ? null : () => setModal({ type: 'delete', item: modal.item })} />
     </Dialog>}

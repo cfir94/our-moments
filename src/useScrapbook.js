@@ -85,9 +85,13 @@ export function useScrapbook(user, notify) {
       }))
   }
 
-  function insert(table, row) {
+  function insertMany(table, rows) {
     const data = current.current
-    return change({ ...data, [table]: [...data[table], row] }, () => supabase.from(table).insert(row))
+    return change({ ...data, [table]: [...data[table], ...rows] }, () => supabase.from(table).insert(rows))
+  }
+
+  function insert(table, row) {
+    return insertMany(table, [row])
   }
 
   function update(table, id, patch) {
@@ -116,5 +120,5 @@ export function useScrapbook(user, notify) {
     )
   }
 
-  return { records, status, saving, refresh, createAlbum, insert, update, remove, updateItem }
+  return { records, status, saving, refresh, createAlbum, insert, insertMany, update, remove, updateItem }
 }

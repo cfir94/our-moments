@@ -19,3 +19,11 @@ npm run dev
 - התמונות נשמרות באחסון פרטי. הרשאות PostgreSQL ו־Storage נותנות גישה לחשבונות מאומתים שכתובותיהם הוגדרו ב־`scrapbook_private.editors`.
 - להקמת פרויקט Supabase חדש מריצים את `supabase/schema.sql`, מוסיפים שורת כותרת ל־`public.scrapbook_settings`, מוסיפים את הכתובות המורשות לטבלה הפרטית, ויוצרים חשבונות מאומתים ב־Authentication → Users. את הסיסמאות קובעים בדשבורד Supabase.
 - GitHub Pages מפרסם את הגרסה הבנויה משורש הענף `main`. אחרי עריכה בקוד המקור, מריצים `npm run prepare:pages` ומוסיפים לקומיט את `index.html`, `site-assets/` ו־`photos/` שנוצרו. סקריפט הפיתוח ממשיך לטעון את הקוד מתוך `src/`.
+
+## גופנים
+
+הגופנים David Libre, Rubik וגברת לוין משמשים ברישיון SIL Open Font License. קובצי הרישיון נמצאים בתיקייה `src/fonts/`.
+
+## ייבוא לפי מקום
+
+בספריית האלבומים בוחרים **ייבוא לפי מקום** ומוסיפים תמונות, ארכיון ZIP או קובצי JSON נלווים מ־Google Photos. הקבצים והמיקום מעובדים בדפדפן. כל קבוצה משויכת ליישוב הקרוב על פי רשימת [GeoNames](https://www.geonames.org/) ברישיון [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). הרשימה צומצמה לשמות היישובים, מדינות וקואורדינטות ונמצאת ב־`src/data/geonames-places.json`.
