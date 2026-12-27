@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { loadLocal, loadRemote, saveLocal, supabase } from './storage'
 
-const blank = { albums: [], pages: [], items: [] }
+const blank = { albums: [], pages: [], items: [], shared_notes: [] }
 
 export function useScrapbook(user, notify) {
   const [records, setRecords] = useState(blank)
@@ -85,6 +85,13 @@ export function useScrapbook(user, notify) {
       }))
   }
 
+  function addSharedNote(note) {
+    const { id, body, color } = note
+    const data = current.current
+    return change({ ...data, shared_notes: [...data.shared_notes, note] }, () =>
+      supabase.from('shared_notes').insert({ id, body, color }))
+  }
+
   function insertMany(table, rows) {
     const data = current.current
     return change({ ...data, [table]: [...data[table], ...rows] }, () => supabase.from(table).insert(rows))
@@ -129,5 +136,5 @@ export function useScrapbook(user, notify) {
     )
   }
 
-  return { records, status, saving, refresh, createAlbum, insert, insertMany, update, remove, removeDrawings, updateItem }
+  return { records, status, saving, refresh, createAlbum, addSharedNote, insert, insertMany, update, remove, removeDrawings, updateItem }
 }

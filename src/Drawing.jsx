@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react'
 import { Check, Eraser, PencilLine, Undo2 } from 'lucide-react'
-import { height, width } from './model'
+import { width } from './model'
 import { hitsStroke, inks, paintLine, pointsFromEvent, setCanvasSize } from './drawing'
 
 export function DrawingTools({ settings, update, canUndo, undo, finish }) {
@@ -39,20 +39,23 @@ export function SavedDrawing({ item, stack }) {
     style={{ left: data.x, top: data.y, width: data.w, height: data.h, zIndex: stack }} aria-hidden="true" />
 }
 
-export function DrawingSurface({ settings, drawings, onDraw, onErase, onErasePreview, stack }) {
+export function DrawingSurface({ settings, drawings, onDraw, onErase, onErasePreview, stack, paperHeight }) {
   const canvas = useRef(null)
   const context = useRef(null)
   const gesture = useRef(null)
   const animation = useRef(0)
 
   useEffect(() => {
-    context.current = setCanvasSize(canvas.current, width, height)
-    return () => cancelAnimationFrame(animation.current)
-  }, [])
+    context.current = setCanvasSize(canvas.current, width, paperHeight)
+    return () => {
+      cancelAnimationFrame(animation.current)
+      animation.current = 0
+    }
+  }, [paperHeight])
 
   function sample(event) {
     const active = gesture.current
-    const points = pointsFromEvent(event.nativeEvent, active.bounds)
+    const points = pointsFromEvent(event.nativeEvent, active.bounds, active.paperHeight)
     if (active.tool === 'eraser') {
       const margin = 10 * width / active.bounds.width
       const previousCount = active.erased.size
@@ -69,7 +72,7 @@ export function DrawingSurface({ settings, drawings, onDraw, onErase, onErasePre
     if (animation.current) return
     animation.current = requestAnimationFrame(() => {
       animation.current = 0
-      context.current.clearRect(0, 0, width, height)
+      context.current.clearRect(0, 0, width, paperHeight)
       paintLine(context.current, active.points, active.color, active.lineWidth)
     })
   }
@@ -79,7 +82,7 @@ export function DrawingSurface({ settings, drawings, onDraw, onErase, onErasePre
     event.stopPropagation()
     canvas.current.setPointerCapture(event.pointerId)
     gesture.current = {
-      pointerId: event.pointerId, bounds: canvas.current.getBoundingClientRect(),
+      pointerId: event.pointerId, bounds: canvas.current.getBoundingClientRect(), paperHeight,
       tool: settings.tool, color: settings.color, lineWidth: settings.lineWidth, points: [], erased: new Set(),
     }
     sample(event)
@@ -96,7 +99,7 @@ export function DrawingSurface({ settings, drawings, onDraw, onErase, onErasePre
     gesture.current = null
     cancelAnimationFrame(animation.current)
     animation.current = 0
-    context.current.clearRect(0, 0, width, height)
+    context.current.clearRect(0, 0, width, paperHeight)
     onErasePreview([])
     if (cancelled) return
     if (active.erased.size) onErase([...active.erased])

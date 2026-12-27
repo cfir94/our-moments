@@ -26,7 +26,8 @@ async function local(action, mode = 'readonly') {
 }
 
 export async function loadLocal() {
-  return (await local(store => store.get('records'))) ?? sample()
+  const records = await local(store => store.get('records'))
+  return records ? { shared_notes: [], ...records } : sample()
 }
 
 export function saveLocal(records) {
@@ -76,15 +77,16 @@ async function readRows(table, orderBy) {
 }
 
 export async function loadRemote() {
-  const [settings, albums, pages, items] = await Promise.all([
+  const [settings, albums, pages, items, shared_notes] = await Promise.all([
     supabase.from('scrapbook_settings').select('title, people').eq('id', 1).maybeSingle(),
     readRows('albums', 'created_at'),
     readRows('pages', 'position'),
     readRows('items', 'created_at'),
+    readRows('shared_notes', 'created_at'),
   ])
   if (settings.error) throw settings.error
   if (!settings.data) return null
-  return { title: settings.data.title, people: settings.data.people, albums, pages, items }
+  return { title: settings.data.title, people: settings.data.people, albums, pages, items, shared_notes }
 }
 
 export async function prepareImage(file) {

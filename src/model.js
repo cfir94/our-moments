@@ -43,14 +43,27 @@ function seedItems(items, page_id) {
 }
 
 export function sample() {
+  const albums = [{ id: demoAlbum, title: 'החופשה שלנו באיטליה', description: 'כמה ימים של ים, פסטה ושמש.', theme: 'rose', created_at: '2025-07-01' }]
+  const extras = [
+    { id: '588d0ece-08b0-405d-b399-319571286e90', pageId: '8bf4c047-e47a-46b2-a0f3-27b737276d84', title: 'רגעים קטנים', theme: 'sage', asset: 'coffee' },
+    { id: 'cf1dad11-3df9-453c-98d4-46a37f6f1a23', pageId: 'ff12830f-baa2-4107-8fc1-dd42e69abc8a', title: 'עד השקיעה', theme: 'lavender', asset: 'sunset' },
+  ]
   return {
-    albums: [{ id: demoAlbum, title: 'החופשה שלנו באיטליה', description: 'כמה ימים של ים, פסטה ושמש.', theme: 'rose', created_at: '2025-07-01' }],
+    albums: [...albums, ...extras.map(({ id, title, theme }) => ({ id, title, theme, description: '', created_at: '2025-07-02' }))],
     pages: [
       { id: demoPage, album_id: demoAlbum, title: 'ימים של שמש', position: 1 },
       { id: demoPageTwo, album_id: demoAlbum, title: 'עד השקיעה', position: 2 },
       { id: demoPageThree, album_id: demoAlbum, title: 'רגעים קטנים', position: 3 },
+      ...extras.map(({ id, pageId, title }) => ({ id: pageId, album_id: id, title, position: 1 })),
     ],
-    items: [...seedItems(starter, demoPage), ...seedItems(following, demoPageTwo)],
+    items: [
+      ...seedItems(starter, demoPage), ...seedItems(following, demoPageTwo),
+      ...extras.flatMap(({ asset, pageId }) => seedItems([{ kind: 'photo', asset, x: 206, y: 70, w: 588, h: 454, rotation: -3, tape: true }], pageId)),
+    ],
+    shared_notes: [
+      { id: 'sample-partner-note', author_id: 'sample-partner', author_name: 'מהצד השני', color: 'butter', body: 'בפעם הבאה מזמינים את הקפה מול הים, בדיוק כמו אז ♡', created_at: '2025-07-05T12:00:00Z' },
+      { id: 'sample-local-note', author_id: 'local', color: 'pink', body: 'שמתי באלבום את התמונה מהבוקר ההוא. היא האהובה עליי.', created_at: '2025-07-04T12:00:00Z' },
+    ],
   }
 }
 

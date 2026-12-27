@@ -3,7 +3,8 @@ revoke all on schema scrapbook_private from public;
 grant usage on schema scrapbook_private to authenticated;
 
 create table scrapbook_private.editors (
-  email text primary key check (email = lower(email))
+  email text primary key check (email = lower(email)),
+  display_name text check (char_length(display_name) between 1 and 60)
 );
 
 create function scrapbook_private.can_edit()
@@ -105,3 +106,45 @@ end
 $$;
 revoke all on function public.patch_scrapbook_item(uuid, jsonb) from public, anon, authenticated;
 grant execute on function public.patch_scrapbook_item(uuid, jsonb) to authenticated;
+
+create function scrapbook_private.note_author()
+returns text
+language sql stable security definer
+set search_path = ''
+as $$
+  select coalesce((
+    select editor.display_name
+    from auth.users as account
+    join scrapbook_private.editors as editor on editor.email = lower(account.email)
+    where account.id = (select auth.uid())
+      and account.email_confirmed_at is not null
+  ), 'שותף לאלבום')
+$$;
+revoke all on function scrapbook_private.note_author() from public, anon, authenticated;
+grant execute on function scrapbook_private.note_author() to authenticated;
+
+create table public.shared_notes (
+  id uuid primary key,
+  author_id uuid default auth.uid() references auth.users(id) on delete set null,
+  author_name text not null default scrapbook_private.note_author(),
+  body text not null check (char_length(trim(body)) between 1 and 600),
+  color text not null check (color in ('butter', 'pink', 'mint', 'lilac')),
+  created_at timestamptz not null default now()
+);
+create index shared_notes_created on public.shared_notes (created_at, id);
+create index shared_notes_author on public.shared_notes (author_id);
+
+alter table public.shared_notes enable row level security;
+revoke all on public.shared_notes from public, anon, authenticated;
+grant select, delete on public.shared_notes to authenticated;
+grant insert (id, body, color), update (body, color) on public.shared_notes to authenticated;
+
+create policy read_shared_notes on public.shared_notes for select to authenticated
+using ((select scrapbook_private.can_edit()));
+create policy add_shared_notes on public.shared_notes for insert to authenticated
+with check ((select scrapbook_private.can_edit()) and author_id = (select auth.uid()));
+create policy update_own_shared_notes on public.shared_notes for update to authenticated
+using ((select scrapbook_private.can_edit()) and author_id = (select auth.uid()))
+with check ((select scrapbook_private.can_edit()) and author_id = (select auth.uid()));
+create policy remove_own_shared_notes on public.shared_notes for delete to authenticated
+using ((select scrapbook_private.can_edit()) and author_id = (select auth.uid()));

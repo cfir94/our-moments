@@ -38,8 +38,9 @@ export function usePhoto(data) {
   return data?.asset ? photoSrc(data.asset) : source
 }
 
-export function Photo({ data }) {
-  const source = usePhoto(data)
+export function Photo({ data, sourceOverride }) {
+  const localSource = usePhoto(sourceOverride ? null : data)
+  const source = sourceOverride || localSource
   const filterId = useId()
   const { edit, usesRgb, style } = imageStyle(data.edits, filterId)
   if (!source) return <div className="photo-placeholder"><Image size={25} /></div>
@@ -57,7 +58,7 @@ export function Photo({ data }) {
   </div>
 }
 
-function Piece({ item, stack, selected, draft, onPointerDown, onEdit, onSelect, onKeyDown }) {
+function Piece({ item, stack, selected, draft, onPointerDown, onEdit, onActivate, onKeyDown, viewing }) {
   const data = { ...item.data, ...draft }
   const style = {
     left: data.x, top: data.y, width: data.w, height: data.h, zIndex: stack,
@@ -66,16 +67,17 @@ function Piece({ item, stack, selected, draft, onPointerDown, onEdit, onSelect, 
   }
   return (
     <div
-      className={`piece ${data.kind} ${data.font ?? ''} ${selected ? 'selected' : ''}`}
+      className={`piece ${data.kind} ${data.font ?? ''} ${selected ? 'selected' : ''} ${viewing ? 'viewing' : ''}`}
       style={style}
       role="button"
       tabIndex={0}
       aria-label={`${itemNames[data.kind]} ${data.label || data.text || ''}`}
-      aria-pressed={selected}
+      aria-pressed={data.kind === 'photo' ? undefined : selected}
+      aria-haspopup={data.kind === 'photo' ? 'dialog' : undefined}
       data-item={item.id}
       onPointerDown={event => onPointerDown(event, item)}
-      onDoubleClick={() => onEdit(item)}
-      onClick={() => onSelect(item.id)}
+      onDoubleClick={data.kind === 'photo' ? undefined : () => onEdit(item)}
+      onClick={event => onActivate(item, event.currentTarget)}
       onKeyDown={event => onKeyDown(event, item)}
     >
       {data.tape && <span className="tape" aria-hidden="true" />}
@@ -84,20 +86,31 @@ function Piece({ item, stack, selected, draft, onPointerDown, onEdit, onSelect, 
   )
 }
 
-export default function Canvas({ items, selected, onSelect, onChange, onEdit, onUpload, onDrop, pageId, drawing, onDraw, onErase }) {
+export default function Canvas({ items, selected, onSelect, onChange, onEdit, onUpload, onDrop, pageId, drawing, onDraw, onErase, paperRef, onView, viewing }) {
   const frame = useRef(null)
   const gesture = useRef(null)
+  const suppressedClick = useRef(null)
   const [scale, setScale] = useState(1)
+  const [screenHeight, setScreenHeight] = useState(() => window.innerHeight)
   const [draft, setDraft] = useState(null)
   const [dropping, setDropping] = useState(false)
   const [erased, setErased] = useState([])
   const drawingItems = items.filter(item => item.data.kind === 'drawing')
+  const extendsTo = items.reduce((bottom, item) => Math.max(bottom, item.data.y + item.data.h + 36), height)
+  const paperHeight = Math.max(extendsTo, Math.ceil(screenHeight * .72 / scale))
 
   useEffect(() => {
     const element = frame.current
-    const observer = new ResizeObserver(([entry]) => setScale(entry.contentRect.width / width))
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0) setScale(entry.contentRect.width / width)
+    })
+    const resize = () => setScreenHeight(window.innerHeight)
     observer.observe(element)
-    return () => observer.disconnect()
+    window.addEventListener('resize', resize)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', resize)
+    }
   }, [])
 
   useEffect(() => {
@@ -112,6 +125,7 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
   function start(event, item) {
     if (event.button !== 0 || !event.isPrimary) return
     event.stopPropagation()
+    suppressedClick.current = null
     onSelect(item.id)
     gesture.current = { item, pointer: event.pointerId, x: event.clientX, y: event.clientY }
     event.currentTarget.setPointerCapture(event.pointerId)
@@ -122,11 +136,11 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
     if (!movement || movement.pointer !== event.pointerId) return null
     const dx = (event.clientX - movement.x) / scale
     const dy = (event.clientY - movement.y) / scale
-    if (Math.hypot(dx, dy) < 3 && !movement.moved) return null
+    if (Math.hypot(dx, dy) * scale < 5 && !movement.moved) return null
     movement.moved = true
     return {
       x: Math.round(clamp(movement.item.data.x + dx, 0, width - movement.item.data.w)),
-      y: Math.round(clamp(movement.item.data.y + dy, 0, height - movement.item.data.h)),
+      y: Math.round(clamp(movement.item.data.y + dy, 0, paperHeight - movement.item.data.h)),
     }
   }
 
@@ -140,17 +154,30 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
     const item = gesture.current?.item
     gesture.current = null
     setDraft(null)
-    if (next && item) onChange(item.id, next)
+    if (next && item) {
+      suppressedClick.current = item.id
+      onChange(item.id, next)
+    }
+  }
+
+  function activate(item, element) {
+    if (item.id === suppressedClick.current) {
+      suppressedClick.current = null
+      return
+    }
+    onSelect(item.id)
+    if (item.data.kind === 'photo') onView(item, element.querySelector('.photograph'))
   }
 
   function keyDown(event, item) {
     const steps = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
     if (event.key === 'Enter') {
       event.preventDefault()
-      onEdit(item)
+      if (item.data.kind === 'photo') activate(item, event.currentTarget)
+      else onEdit(item)
     } else if (event.key === ' ') {
       event.preventDefault()
-      onSelect(item.id)
+      activate(item, event.currentTarget)
     } else if (steps[event.key]) {
       event.preventDefault()
       const [x, y] = steps[event.key]
@@ -158,7 +185,7 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
       onSelect(item.id)
       onChange(item.id, {
         x: clamp(item.data.x + x * distance, 0, width - item.data.w),
-        y: clamp(item.data.y + y * distance, 0, height - item.data.h),
+        y: clamp(item.data.y + y * distance, 0, paperHeight - item.data.h),
       })
     }
   }
@@ -167,6 +194,7 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
     <div
       className={`canvas-frame ${dropping ? 'file-drop' : ''}`}
       ref={frame}
+      style={{ height: paperHeight * scale }}
       onPointerMove={move}
       onPointerUp={finish}
       onPointerCancel={() => { gesture.current = null; setDraft(null) }}
@@ -175,15 +203,15 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
       onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) setDropping(false) }}
       onDrop={event => { event.preventDefault(); setDropping(false); onDrop(event.dataTransfer.files) }}
     >
-      <div className="canvas-paper" style={{ width, height, transform: `scale(${scale})` }} dir="ltr">
+      <div className="canvas-paper" ref={paperRef} style={{ width, height: paperHeight, transform: `scale(${scale})` }} dir="ltr">
         {[...items].sort((a, b) => a.data.z - b.data.z).map((item, index) => {
           if (item.data.kind === 'drawing') {
             return drawing && erased.includes(item.id) ? null : <SavedDrawing key={item.id} item={item} stack={index + 1} />
           }
           return <Piece key={item.id} item={item} stack={index + 1} selected={selected === item.id} draft={draft?.id === item.id ? { x: draft.x, y: draft.y } : null}
-            onPointerDown={start} onEdit={onEdit} onSelect={onSelect} onKeyDown={keyDown} />
+            onPointerDown={start} onEdit={onEdit} onActivate={activate} onKeyDown={keyDown} viewing={viewing === item.id} />
         })}
-        {drawing && <DrawingSurface key={pageId} settings={drawing} drawings={drawingItems} onDraw={onDraw}
+        {drawing && <DrawingSurface key={pageId} settings={drawing} drawings={drawingItems} onDraw={onDraw} paperHeight={paperHeight}
           onErase={onErase} onErasePreview={setErased} stack={items.length + 1} />}
       </div>
       {!items.length && !drawing && <div className="canvas-empty" dir="rtl">

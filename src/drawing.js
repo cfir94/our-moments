@@ -10,7 +10,7 @@ export const inks = [
 ]
 
 export function setCanvasSize(canvas, w, h) {
-  const scale = Math.min(2, window.devicePixelRatio || 1)
+  const scale = Math.min(2, window.devicePixelRatio || 1, Math.sqrt(6000000 / (w * h)), 8192 / Math.max(w, h))
   canvas.width = Math.ceil(w * scale)
   canvas.height = Math.ceil(h * scale)
   const context = canvas.getContext('2d')
@@ -57,18 +57,18 @@ export function makeDrawing(pageId, items, stroke) {
     data: {
       kind: 'drawing', color: stroke.color, lineWidth: stroke.lineWidth, x, y,
       w: Math.min(width, Math.max(...xs) + padding) - x,
-      h: Math.min(height, Math.max(...ys) + padding) - y,
+      h: Math.min(stroke.paperHeight ?? height, Math.max(...ys) + padding) - y,
       z: items.reduce((top, item) => Math.max(top, item.data.z), 0) + 1,
       points: points.map(([px, py]) => [px - x, py - y]),
     },
   }
 }
 
-export function pointsFromEvent(event, bounds) {
+export function pointsFromEvent(event, bounds, paperHeight = height) {
   const samples = event.getCoalescedEvents?.()
   return (samples?.length ? samples : [event]).map(point => [
     Math.round(clamp((point.clientX - bounds.left) * width / bounds.width, 0, width)),
-    Math.round(clamp((point.clientY - bounds.top) * height / bounds.height, 0, height)),
+    Math.round(clamp((point.clientY - bounds.top) * paperHeight / bounds.height, 0, paperHeight)),
   ])
 }
 
