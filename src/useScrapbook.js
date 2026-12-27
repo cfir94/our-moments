@@ -86,10 +86,10 @@ export function useScrapbook(user, notify) {
   }
 
   function addSharedNote(note) {
-    const { id, body, color } = note
+    const { id, body, color, x_position, y_position } = note
     const data = current.current
     return change({ ...data, shared_notes: [...data.shared_notes, note] }, () =>
-      supabase.from('shared_notes').insert({ id, body, color }))
+      supabase.from('shared_notes').insert({ id, body, color, x_position, y_position }))
   }
 
   function insertMany(table, rows) {

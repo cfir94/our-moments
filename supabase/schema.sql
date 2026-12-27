@@ -131,6 +131,9 @@ create table public.shared_notes (
   author_name text not null default scrapbook_private.note_author(),
   body text not null check (char_length(trim(body)) between 1 and 600),
   color text not null check (color in ('butter', 'pink', 'mint', 'lilac')),
+  x_position integer check (x_position between 0 and 10000),
+  y_position integer check (y_position between 0 and 100000),
+  constraint paired_note_position check ((x_position is null) = (y_position is null)),
   created_at timestamptz not null default now()
 );
 create index shared_notes_created on public.shared_notes (created_at, id);
@@ -139,7 +142,7 @@ create index shared_notes_author on public.shared_notes (author_id);
 alter table public.shared_notes enable row level security;
 revoke all on public.shared_notes from public, anon, authenticated;
 grant select, delete on public.shared_notes to authenticated;
-grant insert (id, body, color), update (body, color) on public.shared_notes to authenticated;
+grant insert (id, body, color, x_position, y_position), update (body, color, x_position, y_position) on public.shared_notes to authenticated;
 
 create policy read_shared_notes on public.shared_notes for select to authenticated
 using ((select scrapbook_private.can_edit()));

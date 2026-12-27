@@ -93,7 +93,7 @@ export default function PhotoViewer({ item, origin, onClose, onEdit }) {
       </div>
       <figcaption className="viewer-actions">
         {item.data.label && <span>{item.data.label}</span>}
-        <button onClick={() => close(() => onEdit(item))}><Pencil size={15} /> {isVideo ? 'עריכת סרטון' : 'עריכת תמונה'}</button>
+        {onEdit && <button onClick={() => close(() => onEdit(item))}><Pencil size={15} /> {isVideo ? 'עריכת סרטון' : 'עריכת תמונה'}</button>}
       </figcaption>
     </figure>
   </dialog>

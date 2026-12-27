@@ -13,7 +13,7 @@ import { inks, makeDrawing } from './drawing'
 import { AlbumForm, Dialog, ItemForm, Login, PageForm, StickerPicker } from './Dialogs'
 import { clamp, demoTitle, itemNames, newItem, themes, width } from './model'
 import { prepareImage, removePhoto, removeVideo, savePhoto, saveVideo, supabase } from './storage'
-import { previewVideo, videoAccept, videoFormat, videoLimit } from './video'
+import { prepareVideoUpload, previewVideo, videoAccept, videoCompressionThreshold, videoFormat, VideoSizeError } from './video'
 import { useScrapbook } from './useScrapbook'
 
 const tools = [
@@ -51,7 +51,7 @@ function Header({ title, view, go, user, people }) {
   </header>
 }
 
-function PageNavigation({ pages, page, pageIndex, choosePage, setModal }) {
+function PageNavigation({ pages, page, pageIndex, choosePage, setModal, editing }) {
   return <div className="page-navigation" aria-label="עמודי האלבום">
     <button className="icon-button" disabled={pageIndex < 1} aria-label="העמוד הקודם" onClick={() => choosePage(pages[pageIndex - 1].id)}><ChevronRight size={20} /></button>
     <label className="page-select">
@@ -62,8 +62,8 @@ function PageNavigation({ pages, page, pageIndex, choosePage, setModal }) {
     </label>
     <span className="page-count">{pageIndex + 1} / {pages.length}</span>
     <button className="icon-button" disabled={pageIndex >= pages.length - 1} aria-label="העמוד הבא" onClick={() => choosePage(pages[pageIndex + 1].id)}><ChevronLeft size={20} /></button>
-    <button className="icon-button" title="עריכת שם העמוד" aria-label="עריכת שם העמוד" onClick={() => setModal({ type: 'page', page })}><Pencil size={16} /></button>
-    <button className="icon-button page-add" title="הוספת עמוד" aria-label="הוספת עמוד" onClick={() => setModal({ type: 'page' })}><Plus size={19} /></button>
+    {editing && <><button className="icon-button" title="עריכת שם העמוד" aria-label="עריכת שם העמוד" onClick={() => setModal({ type: 'page', page })}><Pencil size={16} /></button>
+    <button className="icon-button page-add" title="הוספת עמוד" aria-label="הוספת עמוד" onClick={() => setModal({ type: 'page' })}><Plus size={19} /></button></>}
   </div>
 }
 
@@ -81,9 +81,12 @@ function Scrapbook({ user }) {
   const [pageId, setPageId] = useState(null)
   const [selected, setSelected] = useState(null)
   const [modal, setModal] = useState(null)
+  const [pendingNote, setPendingNote] = useState(null)
   const [uploading, setUploading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(null)
+  const [compressing, setCompressing] = useState(false)
   const [drawing, setDrawing] = useState(false)
+  const [editing, setEditing] = useState(false)
   const [viewer, setViewer] = useState(null)
   const [brush, setBrush] = useState({ tool: 'pen', color: inks[0].value, lineWidth: 6, penOnly: false })
   const [drawnHere, setDrawnHere] = useState([])
@@ -107,18 +110,25 @@ function Scrapbook({ user }) {
   const doChange = promise => promise.catch(() => {})
   const viewerId = user?.id ?? 'local'
   function goHome() {
+    setEditing(false)
     setDrawing(false)
     setViewer(null)
     setView('albums')
     window.scrollTo(0, 0)
   }
   function chooseAlbum(id) {
+    setEditing(false)
     setDrawing(false)
     setAlbumId(id)
     setPageId(null)
     setSelected(null)
     setView('editor')
     window.scrollTo(0, 0)
+  }
+  function toggleEditing() {
+    setEditing(value => !value)
+    setDrawing(false)
+    setSelected(null)
   }
   function choosePage(id) {
     setDrawing(false)
@@ -212,7 +222,9 @@ function Scrapbook({ user }) {
     }
   }
   async function upload(files) {
-    if (!page || !files.length || uploading) return
+    if (!editing || !page || !files.length || uploading) return
+    clearTimeout(toastTimer.current)
+    setToast('')
     setUploading(true)
     close()
     const nextItems = [...items]
@@ -226,14 +238,14 @@ function Scrapbook({ user }) {
       let item
       try {
         if (format) {
-          if (file.size > videoLimit) {
-            validationMessage = 'אפשר להעלות סרטון בגודל של עד 50 מ״ב.'
-            failed++
-            continue
-          }
+          setCompressing(file.size > videoCompressionThreshold)
+          setUploadProgress(null)
+          const ready = await prepareVideoUpload(file, setUploadProgress)
+          const readyFormat = videoFormat(ready)
+          setCompressing(false)
           setUploadProgress(0)
-          const preview = await previewVideo(file, format)
-          videoPath = await saveVideo(file, user, format, setUploadProgress)
+          const preview = await previewVideo(ready, readyFormat)
+          videoPath = await saveVideo(ready, user, readyFormat, setUploadProgress)
           if (preview.poster) path = await savePhoto(preview.poster, user).catch(() => null)
           item = makeItem('video', {
             path, videoPath, aspect: preview.aspect, duration: preview.duration,
@@ -249,6 +261,8 @@ function Scrapbook({ user }) {
         lastId = item.id
       } catch (error) {
         failed++
+        setCompressing(false)
+        if (error instanceof VideoSizeError) validationMessage = error.message
         if (!item || /^[0-9A-Z]{5}$/.test(error?.code)) {
           await Promise.allSettled([removePhoto(path), removeVideo(videoPath)])
         }
@@ -257,16 +271,27 @@ function Scrapbook({ user }) {
     setUploadProgress(null)
     setUploading(false)
     if (lastId) setSelected(lastId)
-    if (failed) notify(files.length === 1 && validationMessage ? validationMessage : `${failed} קבצים לא הועלו. נסו שוב עם קבצים נתמכים.`)
+    if (failed) notify(files.length === 1 && validationMessage ? validationMessage : `${failed} קבצים לא הועלו. ${validationMessage ?? 'נסו שוב עם קבצים נתמכים.'}`)
     else if (files.length === 1) notify(videoFormat(files[0]) ? 'הסרטון נוסף לעמוד' : 'התמונה נוספה לעמוד')
     else notify(`${files.length} קבצים נוספו לעמוד`)
   }
   function saveNote(values) {
     const note = modal.note
     if (note) doChange(book.update('shared_notes', note.id, values))
-    else doChange(book.addSharedNote({ ...values, id: crypto.randomUUID(), author_id: viewerId, created_at: new Date().toISOString() }))
+    else setPendingNote(values)
     close()
   }
+  function placeNote(position) {
+    if (!pendingNote) return
+    doChange(book.addSharedNote({
+      ...pendingNote, ...position, id: crypto.randomUUID(), author_id: viewerId, created_at: new Date().toISOString(),
+    }))
+    setPendingNote(null)
+  }
+  const cancelNotePlacement = useCallback(() => {
+    setModal({ type: 'shared-note', draft: pendingNote })
+    setPendingNote(null)
+  }, [pendingNote])
   function viewPhoto(item, origin) {
     if (origin) setViewer({ item, origin })
   }
@@ -275,6 +300,10 @@ function Scrapbook({ user }) {
     close()
     fileInput.current.click()
   }
+
+  const uploadStatus = compressing
+    ? `מכווצים סרטון…${uploadProgress == null ? '' : ` ${uploadProgress}%`}`
+    : uploadProgress == null ? 'מעלים קבצים…' : `מעלים סרטון… ${uploadProgress}%`
 
   if (status === 'denied') return <Login denied onSignOut={() => supabase.auth.signOut()} />
   if (status === 'loading') return <div className="app-state"><BookHeart size={34} /> <p>פותחים את האלבום…</p></div>
@@ -285,18 +314,26 @@ function Scrapbook({ user }) {
     {view === 'albums' || !album
       ? <Library records={records} viewerId={viewerId} openAlbum={chooseAlbum} create={() => setModal({ type: 'album' })}
           importByPlace={() => setModal({ type: 'import' })} openNote={note => setModal({ type: 'shared-note', note })}
-          deleteNote={note => setModal({ type: 'remove-shared-note', note })} />
+          deleteNote={note => setModal({ type: 'remove-shared-note', note })}
+          moveNote={(note, position) => doChange(book.update('shared_notes', note.id, position))}
+          pending={pendingNote} placeNote={placeNote} cancelPlacement={cancelNotePlacement} />
       : <main className="album-workspace">
         <div className="album-heading">
           <div className="album-heading-text">
             <button className="heading-kicker back-link" onClick={goHome}><ArrowRight size={15} /> כל האלבומים</button>
-            <h1>{album.title}<button className="heading-pencil icon-button" onClick={() => setModal({ type: 'album', album })} title="שם, תיאור וצבע האלבום" aria-label="עריכת פרטי אלבום"><Pencil size={17} /></button></h1>
+            <h1>{album.title}</h1>
             {album.description && <p>{album.description}</p>}
           </div>
-          {page && <PageNavigation pages={pages} page={page} pageIndex={pageIndex} choosePage={choosePage} setModal={setModal} />}
+          <div className="album-heading-actions">
+            {page && <PageNavigation pages={pages} page={page} pageIndex={pageIndex} choosePage={choosePage} setModal={setModal} editing={editing} />}
+            {editing && <button className="icon-button album-details" onClick={() => setModal({ type: 'album', album })} title="שם, תיאור וצבע האלבום" aria-label="עריכת פרטי אלבום"><BookHeart size={19} /></button>}
+            <button className={editing ? 'primary edit-mode-button' : 'secondary edit-mode-button'} onClick={toggleEditing}>
+              {editing ? <><Check size={16} /> סיום עריכה</> : <><Pencil size={16} /> עריכה</>}
+            </button>
+          </div>
         </div>
         {page ? <section className="editor full-editor" aria-label="עורך עמוד" style={{ '--paper': theme.paper, '--paper-dot': theme.ink }}>
-          <div className="editor-controls" ref={toolArea}>
+          {editing && <div className="editor-controls" ref={toolArea}>
             <div className="editor-tools-row">
               <div className="toolbar" aria-label="הוספת פריטים">
                 {tools.map(({ kind, label, icon: Icon }) => <button key={kind} disabled={(kind === 'photo' || kind === 'video') && uploading}
@@ -310,20 +347,22 @@ function Scrapbook({ user }) {
                   <button className="icon-button small" onClick={() => setModal({ type: 'delete', item: selectedItem })} title="מחיקה" aria-label="מחיקת פריט"><Trash2 size={16} /></button>
                 </div>}
                 <div className="save-status" aria-live="polite">
-                  {status === 'offline' ? <><CloudOff size={16} /> אין חיבור</> : saving || uploading ? <><Cloud size={16} /> {uploading ? (uploadProgress == null ? 'מעלים קבצים…' : `מעלים סרטון… ${uploadProgress}%`) : 'שומרים…'}</> : <><Check size={16} /> {user ? 'נשמר' : 'נשמר במכשיר'}</>}
+                  {status === 'offline' ? <><CloudOff size={16} /> אין חיבור</> : saving || uploading ? <><Cloud size={16} /> {uploading ? uploadStatus : 'שומרים…'}</> : <><Check size={16} /> {user ? 'נשמר' : 'נשמר במכשיר'}</>}
                 </div>
               </div>
             </div>
             {drawing && <DrawingTools settings={brush} update={patch => setBrush(current => ({ ...current, ...patch }))}
               canUndo={Boolean(lastDrawing)} undo={() => eraseDrawings([lastDrawing])} finish={() => setDrawing(false)} />}
-          </div>
-          <Canvas items={items} selected={selected} onSelect={setSelected} pageId={page.id} paperRef={paper} onView={viewPhoto} viewing={viewer?.item.id}
+          </div>}
+          <Canvas items={items} selected={selected} onSelect={setSelected} pageId={page.id} paperRef={paper} onView={viewPhoto} viewing={viewer?.item.id} editing={editing}
             onChange={(id, patch) => doChange(book.updateItem(id, patch))} onEdit={edit} onUpload={() => action('photo')} onDrop={upload}
             drawing={drawing ? brush : null} onDraw={saveDrawing} onErase={eraseDrawings} />
-        </section> : <div className="empty-library"><NotebookPen size={30} /><button className="primary" onClick={() => setModal({ type: 'page' })}>הוספת עמוד</button></div>}
+        </section> : <div className="empty-library"><NotebookPen size={30} />
+          {editing ? <button className="primary" onClick={() => setModal({ type: 'page' })}>הוספת עמוד</button> : <h2>אין עמודים באלבום עדיין</h2>}
+        </div>}
       </main>}
     {viewer && <PhotoViewer item={viewer.item} origin={viewer.origin} onClose={() => setViewer(null)}
-      onEdit={item => { setViewer(null); edit(item) }} />}
+      onEdit={editing ? item => { setViewer(null); edit(item) } : undefined} />}
     <input ref={fileInput} type="file" hidden accept="image/*" multiple onChange={event => {
       const files = [...event.currentTarget.files]
       event.currentTarget.value = ''
@@ -331,7 +370,7 @@ function Scrapbook({ user }) {
     }} />
     {modal?.type === 'album' && <Dialog title={modal.album ? 'עריכת אלבום' : 'אלבום חדש'} onClose={close}><AlbumForm album={modal.album} onSave={saveAlbum} /></Dialog>}
     {modal?.type === 'shared-note' && <Dialog title={modal.note ? 'עריכת פתק' : 'פתק חדש'} onClose={close}>
-      <NoteForm note={modal.note} onSave={saveNote} />
+      <NoteForm note={modal.note} draft={modal.draft} onSave={saveNote} />
     </Dialog>}
     {modal?.type === 'remove-shared-note' && <Dialog title="למחוק את הפתק?" onClose={close}>
       <div className="dialog-actions"><button className="primary" onClick={() => { doChange(book.remove('shared_notes', modal.note.id)); close() }}>מחיקת הפתק</button>
@@ -341,7 +380,7 @@ function Scrapbook({ user }) {
     {modal?.type === 'stickers' && <Dialog title="מה נדביק בעמוד?" onClose={close}><StickerPicker onPick={text => { addItem('sticker', { text }); close() }} /></Dialog>}
     {modal?.type === 'upload' && <Dialog title={modal.kind === 'video' ? 'הוספת סרטונים' : 'הוספת תמונות'} onClose={close}>
       {modal.kind === 'video'
-        ? <button className="upload-area" onClick={() => pickFiles('video')}><Video size={32} strokeWidth={1.5} /><strong>בחירת סרטונים מהמכשיר</strong><span dir="rtl">MP4, MOV או WebM, עד 50 מ״ב לסרטון</span></button>
+        ? <button className="upload-area" onClick={() => pickFiles('video')}><Video size={32} strokeWidth={1.5} /><strong>בחירת סרטונים מהמכשיר</strong><span dir="rtl">MP4, MOV או WebM, עד 50 מ״ב אחרי כיווץ</span></button>
         : <>
           <button className="upload-area" onClick={() => pickFiles('photo')}><ImagePlus size={32} strokeWidth={1.5} /><strong>בחירת תמונות מהמכשיר</strong><span>אפשר לבחור כמה תמונות יחד</span></button>
           <button className="text-action import-link" onClick={() => setModal({ type: 'import' })}><MapPin size={16} /> ייבוא לפי מקום</button>

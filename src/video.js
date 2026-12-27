@@ -1,4 +1,5 @@
 export const videoLimit = 50_000_000
+export const videoCompressionThreshold = 6_000_000
 export const videoAccept = 'video/mp4,video/quicktime,video/webm,.mp4,.m4v,.mov,.webm'
 const formats = {
   'video/mp4': 'mp4',
@@ -10,6 +11,25 @@ const extensions = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime',
 export function videoFormat(file) {
   const type = formats[file.type] ? file.type : extensions[file.name.split('.').pop()?.toLowerCase()]
   return type ? { type, extension: formats[type] } : null
+}
+
+export class VideoSizeError extends Error {
+  constructor() {
+    super('לא הצלחנו לכווץ את הסרטון מתחת ל־50 מ״ב במכשיר הזה. אפשר לנסות להעלות קטע קצר יותר.')
+  }
+}
+
+export async function prepareVideoUpload(file, onProgress) {
+  if (file.size <= videoCompressionThreshold) return file
+  try {
+    const { compressVideo } = await import('./videoCompression')
+    const compressed = await compressVideo(file, videoLimit, onProgress)
+    if (compressed) return compressed
+  } catch {
+    // The original is still usable when it fits the upload limit.
+  }
+  if (file.size <= videoLimit) return file
+  throw new VideoSizeError()
 }
 
 export function previewVideo(file, format) {
