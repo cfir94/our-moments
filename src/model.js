@@ -89,16 +89,22 @@ export function coverKey(photo) {
   return photo.path ?? photo.asset
 }
 
+export function carouselCoverIndex(data) {
+  const index = data.coverIndex
+  return Number.isInteger(index) && index >= 0 && index < (data.slides?.length ?? 0) ? index : 0
+}
+
 export function albumCoverChoices(items, pages) {
   const pageIds = new Set(pages.map(page => page.id))
   const choices = new Map()
   for (const { page_id, data } of items) {
     if (!pageIds.has(page_id)) continue
-    const photos = data.kind === 'carousel' ? data.slides
+    const cover = carouselCoverIndex(data)
+    const photos = data.kind === 'carousel' ? [data.slides[cover], ...data.slides.filter((_, index) => index !== cover)]
       : data.kind === 'photo' || data.kind === 'video' ? [data] : []
     for (const photo of photos) {
       const key = coverKey(photo)
-      if (key && !choices.has(key)) choices.set(key, { ...photo, kind: 'photo' })
+      if (key && !choices.has(key)) choices.set(key, { ...photo, kind: data.kind === 'video' ? 'video' : 'photo' })
     }
   }
   return [...choices.values()]

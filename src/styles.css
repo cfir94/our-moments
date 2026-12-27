@@ -519,6 +519,14 @@ dialog.photo-viewer {
 .cover-choice[aria-pressed="true"] { border-color: var(--accent); background: #f5e2ea; }
 .cover-choice .move-item-preview { height: 72px; }
 .cover-auto { align-content: center; font-size: 12px; gap: 4px; }
+.poster-editor { border: 1px solid var(--line); border-radius: 9px; padding: 9px 10px; }
+.poster-editor summary { color: var(--accent-dark); cursor: pointer; font-size: 14px; font-weight: 700; }
+.poster-editor[open] summary { margin-bottom: 10px; }
+.poster-editor video, .poster-selection {
+  display: block; width: 100%; max-height: 26dvh; border-radius: 7px; object-fit: contain; background: #f5e8ed;
+}
+.poster-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.poster-actions .secondary { min-height: 35px; padding: 5px 8px; font-size: 12px; }
 .album-heading-text { min-width: 0; }
 .album-music { display: inline-flex; max-width: 100%; align-items: center; gap: 6px; margin-top: 9px; vertical-align: middle; }
 .music-toggle { flex: none; width: 37px; height: 37px; background: #f6e6ed; color: var(--accent-dark); }

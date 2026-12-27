@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Pencil, X } from 'lucide-react'
 import { Photo, useMediaSource } from './Canvas'
 import { privateVideo } from './storage'
-import { itemNames, width } from './model'
+import { carouselCoverIndex, itemNames, width } from './model'
 
 function originTransform(origin, destination, angle, visibleAspect) {
   if (!origin?.isConnected) return 'scale(.94)'
@@ -38,7 +38,8 @@ export default function PhotoViewer({ item, origin, onClose, onEdit }) {
   const animations = useRef([])
   const closing = useRef(false)
   const swipe = useRef(null)
-  const [index, setIndex] = useState(0)
+  const coverIndex = carouselCoverIndex(item.data)
+  const [index, setIndex] = useState(coverIndex)
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const duration = reduceMotion ? 0 : 340
   const isVideo = item.data.kind === 'video'
@@ -128,7 +129,7 @@ export default function PhotoViewer({ item, origin, onClose, onEdit }) {
         <div className="viewer-picture" ref={picture} onClick={isVideo || slides ? undefined : () => close()}
           onPointerDown={startSwipe} onPointerUp={finishSwipe} onPointerCancel={() => { swipe.current = null }}>
           {isVideo ? <VideoPlayer path={item.data.videoPath} poster={source} label={label} />
-            : <Photo key={activeSlide ? index : undefined} data={photo} sourceOverride={index === 0 ? source : undefined} />}
+            : <Photo key={activeSlide ? index : undefined} data={photo} sourceOverride={index === coverIndex ? source : undefined} />}
         </div>
         {slides && <>
           <button className="carousel-nav carousel-previous" aria-label="התמונה הקודמת" onClick={() => navigate(-1)}><ChevronRight size={24} /></button>

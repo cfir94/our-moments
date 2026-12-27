@@ -1,8 +1,10 @@
 import React, { useEffect, useId, useRef, useState } from 'react'
 import { ArrowLeft, BookHeart, Crop, LockKeyhole, RotateCcw, SlidersHorizontal, Sparkles, X } from 'lucide-react'
-import { clamp, itemNames, stickers, themes, width } from './model'
+import { carouselCoverIndex, clamp, itemNames, stickers, themes, width } from './model'
 import { supabase } from './storage'
 import { Photo } from './Canvas'
+import { ItemPreview } from './MoveItemsForm'
+import VideoPosterEditor from './VideoPosterEditor'
 import { defaultEdits, presets } from './photoEdits'
 
 export function Dialog({ title, children, onClose, wide = false }) {
@@ -65,8 +67,10 @@ const noteColors = [
 ]
 
 function LayoutFields({ data }) {
+  const min = Math.min(data.w, ['photo', 'video', 'carousel'].includes(data.kind) ? 104 : 38)
+  const max = Math.max(data.w, Math.min(640, Math.floor(540 * data.w / data.h)))
   return <div className="form-columns">
-    <label>רוחב<input name="width" type="number" min={['photo', 'video', 'carousel'].includes(data.kind) ? 104 : 38} max={Math.min(640, Math.floor(540 * data.w / data.h))} defaultValue={data.w} required /></label>
+    <label>רוחב<input name="width" type="number" min={min} max={max} defaultValue={data.w} required /></label>
     <label>סיבוב (מעלות)<input name="rotation" type="number" min="-180" max="180" defaultValue={data.rotation} required /></label>
   </div>
 }
@@ -77,8 +81,9 @@ function geometry(data, values) {
   return { w, h, rotation: Number(values.get('rotation')), x: clamp(data.x, 0, width - w), y: Math.max(0, data.y) }
 }
 
-function ItemActions({ onDelete }) {
-  return <div className="dialog-actions"><button className="primary">שמירת השינויים</button>{onDelete && <button type="button" className="text-action danger" onClick={onDelete}>מחיקה</button>}</div>
+function ItemActions({ onDelete, busy }) {
+  return <div className="dialog-actions"><button className="primary" disabled={busy}>{busy ? 'שומרים…' : 'שמירת השינויים'}</button>
+    {onDelete && <button type="button" className="text-action danger" disabled={busy} onClick={onDelete}>מחיקה</button>}</div>
 }
 
 export function ItemForm(props) {
@@ -89,14 +94,43 @@ export function ItemForm(props) {
 
 function MediaCaptionForm({ item, onSave, onDelete }) {
   const { data } = item
-  return <form className="form-stack" onSubmit={event => {
+  const isCarousel = data.kind === 'carousel'
+  const [coverIndex, setCoverIndex] = useState(() => carouselCoverIndex(data))
+  const [poster, setPoster] = useState(null)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState(false)
+  return <form className="form-stack" onSubmit={async event => {
     event.preventDefault()
+    if (saving) return
     const values = new FormData(event.currentTarget)
-    onSave({ ...geometry(data, values), label: values.get('caption').trim() })
+    const changes = { ...geometry(data, values), label: values.get('caption').trim(), ...(isCarousel ? { coverIndex } : {}) }
+    if (!poster) return onSave(changes)
+    setSaving(true)
+    setSaveError(false)
+    try {
+      await onSave(changes, poster)
+    } catch {
+      setSaveError(true)
+    } finally {
+      setSaving(false)
+    }
   }}>
-    <label>{data.kind === 'carousel' ? 'כיתוב לקרוסלה' : 'כיתוב לסרטון'}<input name="caption" defaultValue={data.label} maxLength={52} autoFocus /></label>
+    <label>{isCarousel ? 'כיתוב לקרוסלה' : 'כיתוב לסרטון'}<input name="caption" defaultValue={data.label} maxLength={52} autoFocus /></label>
+    {isCarousel && <section className="form-stack" aria-label="תמונה עליונה בקרוסלה">
+      <strong className="field-label">תמונה עליונה בקרוסלה</strong>
+      <div className="cover-picker">
+        {data.slides.map((slide, index) => <button type="button" key={index} className="cover-choice"
+          aria-pressed={index === coverIndex} aria-label={`תמונה ${index + 1}${slide.label ? ` · ${slide.label}` : ''}`}
+          onClick={() => setCoverIndex(index)}>
+          <ItemPreview data={{ ...slide, kind: 'photo' }} />
+        </button>)}
+      </div>
+    </section>}
     <LayoutFields data={data} />
-    <ItemActions onDelete={onDelete} />
+    {!isCarousel && <VideoPosterEditor videoPath={data.videoPath} poster={poster} busy={saving}
+      onChange={image => { setPoster(image); setSaveError(false) }} />}
+    {saveError && <p className="album-order-hint" role="status">לא הצלחנו לשמור את התמונה המקדימה. נסו תמונה אחרת.</p>}
+    <ItemActions onDelete={onDelete} busy={saving} />
   </form>
 }
 

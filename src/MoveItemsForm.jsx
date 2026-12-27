@@ -1,13 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Image, PencilLine, Sparkles, StickyNote, Type } from 'lucide-react'
 import { usePhoto } from './Canvas'
-import { itemNames } from './model'
+import { carouselCoverIndex, itemNames } from './model'
 
 const newPageOption = 'new'
 const objectIcons = { drawing: PencilLine, note: StickyNote, sticker: Sparkles, text: Type }
 
 function MediaPreview({ data }) {
-  const source = usePhoto(data.kind === 'carousel' ? data.slides[0] : data)
+  const source = usePhoto(data.kind === 'carousel' ? data.slides[carouselCoverIndex(data)] : data)
   return source ? <img src={source} alt="" draggable="false" /> : <Image size={19} />
 }
 

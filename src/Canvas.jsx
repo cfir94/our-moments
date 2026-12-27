@@ -1,10 +1,11 @@
 import React, { useEffect, useId, useRef, useState } from 'react'
 import { Image, Images, Play, Plus } from 'lucide-react'
-import { clamp, height, itemNames, maxCarouselPhotos, photoSrc, width } from './model'
+import { carouselCoverIndex, clamp, height, itemNames, maxCarouselPhotos, photoSrc, width } from './model'
 import { localPhoto, privatePhoto, privateVideo, supabase } from './storage'
 import { imageStyle } from './photoEdits'
 import { DrawingSurface, SavedDrawing } from './Drawing'
-import { formatDuration, readVideoPreview } from './video'
+import { formatDuration, queueVideoPreview } from './video'
+import { isBlankFrame } from './videoFrames'
 
 export function useMediaSource(path, resolvePrivate, renewMs) {
   const [source, setSource] = useState(null)
@@ -47,35 +48,68 @@ export function usePhoto(data) {
 const mediaKinds = ['photo', 'video', 'carousel']
 
 function MissingVideoPoster({ path }) {
-  const source = useMediaSource(path, privateVideo)?.url
+  const placeholder = useRef(null)
+  const [visible, setVisible] = useState(false)
+  const source = useMediaSource(visible ? path : null, privateVideo)?.url
   const [preview, setPreview] = useState(null)
+  useEffect(() => {
+    if (visible) return
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setVisible(true)
+    }, { rootMargin: '100px' })
+    observer.observe(placeholder.current)
+    return () => observer.disconnect()
+  }, [visible])
   useEffect(() => {
     if (!source) return
     const request = new AbortController()
     let image
-    readVideoPreview(source, request.signal).then(({ poster }) => {
+    queueVideoPreview(source, request.signal).then(({ poster } = {}) => {
       if (request.signal.aborted || !poster) return
       image = URL.createObjectURL(poster)
       setPreview({ source, image })
-    })
+    }).catch(() => {})
     return () => {
       request.abort()
       if (image) URL.revokeObjectURL(image)
     }
   }, [source])
-  if (preview?.source !== source || !preview?.image) return <div className="photo-placeholder"><Image size={25} /></div>
+  if (preview?.source !== source || !preview?.image) return <div className="photo-placeholder" ref={placeholder}><Image size={25} /></div>
   return <div className="photo-render"><img className="video-poster-img" src={preview.image} alt="" draggable="false" /></div>
 }
 
-export function Photo({ data, sourceOverride }) {
-  const image = data.kind === 'carousel' ? data.slides[0] : data
+function VideoPoster({ data }) {
+  const source = useMediaSource(data.path, privatePhoto, 540000)
+  const [invalidPath, setInvalidPath] = useState(null)
+  if (!data.path || invalidPath === data.path || (source && !source.url)) {
+    return <MissingVideoPoster path={data.videoPath} />
+  }
+  if (!source?.url) return <div className="photo-placeholder"><Image size={25} /></div>
+  return <div className="photo-render">
+    <img className="video-poster-img" src={source.url} alt="" draggable="false" crossOrigin={data.posterChecked ? undefined : 'anonymous'}
+      onError={() => setInvalidPath(data.path)} onLoad={event => {
+        if (data.posterChecked) return
+        try {
+          if (isBlankFrame(event.currentTarget)) setInvalidPath(data.path)
+        } catch {
+          // A usable image can still be shown if the browser will not let us sample its pixels.
+        }
+      }} />
+  </div>
+}
+
+export function Photo(props) {
+  return props.data.kind === 'video' ? <VideoPoster data={props.data} /> : <PhotoImage {...props} />
+}
+
+function PhotoImage({ data, sourceOverride }) {
+  const image = data.kind === 'carousel' ? data.slides[carouselCoverIndex(data)] : data
   const localSource = usePhoto(sourceOverride ? null : image)
   const source = sourceOverride || localSource
   const filterId = useId()
   const { edit, usesRgb, style } = imageStyle(image?.edits, filterId)
-  if (!source && data.kind === 'video' && !data.path) return <MissingVideoPoster path={data.videoPath} />
   if (!source) return <div className="photo-placeholder"><Image size={25} /></div>
-  const objectFit = data.kind === 'video' || edit.zoom > 100 ? 'cover' : 'contain'
+  const objectFit = edit.zoom > 100 ? 'cover' : 'contain'
   return <div className="photo-render">
     {usesRgb && <svg width="0" height="0" className="rgb-filter" aria-hidden="true"><defs>
       <filter id={filterId} colorInterpolationFilters="sRGB">
@@ -227,6 +261,7 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
     const anchor = point(event)
     gesture.current = {
       item, type: event.pointerType, capture: event.currentTarget, anchor, base: item.data,
+      startX: event.clientX, startY: event.clientY,
       pointers: new Map([[event.pointerId, anchor]]), moved: false,
     }
     event.currentTarget.setPointerCapture(event.pointerId)
@@ -272,9 +307,9 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
     if (active.pinch) {
       return pinchGeometry(active.base, active.pinch, touchMetrics(active.pointers), paperHeight)
     }
+    if (!active.moved && Math.hypot(event.clientX - active.startX, event.clientY - active.startY) < 5) return null
     const dx = next.x - active.anchor.x
     const dy = next.y - active.anchor.y
-    if (Math.hypot(dx, dy) * scale < 5 && !active.moved) return null
     active.moved = true
     return {
       x: Math.round(clamp(active.base.x + dx, 0, width - active.base.w)),

@@ -1,3 +1,5 @@
+import { isBlankFrame, jpegFromCanvas, previewTimes, videoFrameCanvas } from './videoFrames'
+
 export const videoLimit = 50_000_000
 export const videoCompressionThreshold = 6_000_000
 export const videoAccept = 'video/mp4,video/quicktime,video/webm,.mp4,.m4v,.mov,.webm'
@@ -32,12 +34,14 @@ export async function prepareVideoUpload(file, onProgress) {
   throw new VideoSizeError()
 }
 
-export function readVideoPreview(source, signal) {
+function readElementPreview(source, signal) {
   return new Promise(resolve => {
     const video = document.createElement('video')
     let finished = false
     let aspect = 16 / 9
     let duration
+    let times = []
+    let reading = false
     function finish(poster) {
       if (finished) return
       finished = true
@@ -49,39 +53,63 @@ export function readVideoPreview(source, signal) {
       resolve({ aspect, duration, poster })
     }
     const abort = () => finish()
-    const timer = setTimeout(finish, 6500)
+    const timer = setTimeout(() => finish(), 7500)
     if (signal?.aborted) return finish()
     signal?.addEventListener('abort', abort, { once: true })
-    video.crossOrigin = 'anonymous'
+    if (!source.startsWith('blob:')) video.crossOrigin = 'anonymous'
     video.preload = 'auto'
     video.muted = true
     video.playsInline = true
     video.onloadedmetadata = () => {
       if (video.videoWidth && video.videoHeight) aspect = video.videoWidth / video.videoHeight
       if (Number.isFinite(video.duration)) duration = video.duration
-      if (duration > .2) video.currentTime = Math.min(.45, duration * .15)
+      times = previewTimes(duration)
+      const time = times.shift()
+      if (time > 0) video.currentTime = time
     }
     video.onerror = () => finish()
-    function capture() {
-      if (video.seeking || video.readyState < 2) return
-      if (!video.videoWidth || !video.videoHeight) {
-        finish()
-        return
-      }
-      const scale = Math.min(1, 850 / Math.max(video.videoWidth, video.videoHeight))
-      const canvas = document.createElement('canvas')
-      canvas.width = Math.max(1, Math.round(video.videoWidth * scale))
-      canvas.height = Math.max(1, Math.round(video.videoHeight * scale))
+    async function capture() {
+      if (finished || reading || video.seeking || video.readyState < 2) return
+      reading = true
       try {
-        canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height)
-        canvas.toBlob(finish, 'image/jpeg', .84)
+        const canvas = videoFrameCanvas(video)
+        if (canvas && !isBlankFrame(canvas)) {
+          finish(await jpegFromCanvas(canvas))
+        } else if (times.length) {
+          video.currentTime = times.shift()
+        } else finish()
       } catch {
         finish()
+      } finally {
+        reading = false
       }
     }
     video.onseeked = video.onloadeddata = capture
     video.src = source
   })
+}
+
+async function readVideoPreview(source, signal) {
+  if (!signal?.aborted && typeof VideoDecoder !== 'undefined') {
+    try {
+      const { decodeVideoPreview } = await import('./videoPosterDecode')
+      const preview = await decodeVideoPreview(source, signal)
+      if (preview?.poster) return preview
+    } catch {
+      // Some devices support only the native media element for a given codec.
+    }
+  }
+  return readElementPreview(source, signal)
+}
+
+const previewQueues = [Promise.resolve(), Promise.resolve()]
+let nextQueue = 0
+
+export function queueVideoPreview(source, signal) {
+  const index = nextQueue++ % previewQueues.length
+  const result = previewQueues[index].then(() => signal.aborted ? undefined : readVideoPreview(source, signal))
+  previewQueues[index] = result.then(() => {}, () => {})
+  return result
 }
 
 export async function previewVideo(file, format) {

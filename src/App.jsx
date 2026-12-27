@@ -272,7 +272,24 @@ function Scrapbook({ user }) {
     setSelected(item.id)
     setModal({ type: 'item', item })
   }
-  function saveItem(changes) {
+  async function saveVideoPoster(item, changes, poster) {
+    let path
+    try {
+      const { image } = await prepareImage(poster)
+      path = await savePhoto(image, user)
+      await book.updateItem(item.id, { ...changes, path, posterChecked: true })
+    } catch (error) {
+      if (path && /^[0-9A-Z]{5}$/.test(error?.code)) await removePhoto(path).catch(() => {})
+      throw error
+    }
+    setModal(current => current?.type === 'item' && current.item.id === item.id ? null : current)
+    notify('התמונה המקדימה נשמרה')
+    if (!records.albums.some(album => album.cover_path === item.data.path)) {
+      await removePhoto(item.data.path).catch(() => {})
+    }
+  }
+  function saveItem(changes, poster) {
+    if (poster) return saveVideoPoster(modal.item, changes, poster)
     if (modal.isNew) {
       const item = { ...modal.item, data: { ...modal.item.data, ...changes } }
       doChange(book.insert('items', item))
@@ -353,7 +370,7 @@ function Scrapbook({ user }) {
           videoPath = await saveVideo(ready, user, readyFormat, setUploadProgress)
           if (preview.poster) path = await savePhoto(preview.poster, user).catch(() => null)
           item = makeItem('video', {
-            path, videoPath, aspect: preview.aspect, duration: preview.duration,
+            path, videoPath, aspect: preview.aspect, duration: preview.duration, posterChecked: Boolean(path),
             h: Math.round(clamp(316 / preview.aspect + 60, 177, 440)),
           }, nextItems)
         } else {
