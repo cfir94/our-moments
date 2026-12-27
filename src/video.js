@@ -32,10 +32,9 @@ export async function prepareVideoUpload(file, onProgress) {
   throw new VideoSizeError()
 }
 
-export function previewVideo(file, format) {
+export function readVideoPreview(source, signal) {
   return new Promise(resolve => {
     const video = document.createElement('video')
-    const source = URL.createObjectURL(file.slice(0, file.size, format.type))
     let finished = false
     let aspect = 16 / 9
     let duration
@@ -43,22 +42,28 @@ export function previewVideo(file, format) {
       if (finished) return
       finished = true
       clearTimeout(timer)
-      video.onloadeddata = video.onloadedmetadata = video.onerror = null
+      signal?.removeEventListener('abort', abort)
+      video.onloadeddata = video.onloadedmetadata = video.onseeked = video.onerror = null
       video.removeAttribute('src')
       video.load()
-      URL.revokeObjectURL(source)
       resolve({ aspect, duration, poster })
     }
-    const timer = setTimeout(finish, 4500)
+    const abort = () => finish()
+    const timer = setTimeout(finish, 6500)
+    if (signal?.aborted) return finish()
+    signal?.addEventListener('abort', abort, { once: true })
+    video.crossOrigin = 'anonymous'
     video.preload = 'auto'
     video.muted = true
     video.playsInline = true
     video.onloadedmetadata = () => {
       if (video.videoWidth && video.videoHeight) aspect = video.videoWidth / video.videoHeight
       if (Number.isFinite(video.duration)) duration = video.duration
+      if (duration > .2) video.currentTime = Math.min(.45, duration * .15)
     }
     video.onerror = () => finish()
-    video.onloadeddata = () => {
+    function capture() {
+      if (video.seeking || video.readyState < 2) return
       if (!video.videoWidth || !video.videoHeight) {
         finish()
         return
@@ -74,8 +79,18 @@ export function previewVideo(file, format) {
         finish()
       }
     }
+    video.onseeked = video.onloadeddata = capture
     video.src = source
   })
+}
+
+export async function previewVideo(file, format) {
+  const source = URL.createObjectURL(file.slice(0, file.size, format.type))
+  try {
+    return await readVideoPreview(source)
+  } finally {
+    URL.revokeObjectURL(source)
+  }
 }
 
 export function formatDuration(duration) {

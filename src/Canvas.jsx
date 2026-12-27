@@ -1,10 +1,10 @@
 import React, { useEffect, useId, useRef, useState } from 'react'
 import { Image, Images, Play, Plus } from 'lucide-react'
-import { clamp, height, itemNames, photoSrc, width } from './model'
-import { localPhoto, privatePhoto, supabase } from './storage'
+import { clamp, height, itemNames, maxCarouselPhotos, photoSrc, width } from './model'
+import { localPhoto, privatePhoto, privateVideo, supabase } from './storage'
 import { imageStyle } from './photoEdits'
 import { DrawingSurface, SavedDrawing } from './Drawing'
-import { formatDuration } from './video'
+import { formatDuration, readVideoPreview } from './video'
 
 export function useMediaSource(path, resolvePrivate, renewMs) {
   const [source, setSource] = useState(null)
@@ -46,12 +46,34 @@ export function usePhoto(data) {
 
 const mediaKinds = ['photo', 'video', 'carousel']
 
+function MissingVideoPoster({ path }) {
+  const source = useMediaSource(path, privateVideo)?.url
+  const [preview, setPreview] = useState(null)
+  useEffect(() => {
+    if (!source) return
+    const request = new AbortController()
+    let image
+    readVideoPreview(source, request.signal).then(({ poster }) => {
+      if (request.signal.aborted || !poster) return
+      image = URL.createObjectURL(poster)
+      setPreview({ source, image })
+    })
+    return () => {
+      request.abort()
+      if (image) URL.revokeObjectURL(image)
+    }
+  }, [source])
+  if (preview?.source !== source || !preview?.image) return <div className="photo-placeholder"><Image size={25} /></div>
+  return <div className="photo-render"><img className="video-poster-img" src={preview.image} alt="" draggable="false" /></div>
+}
+
 export function Photo({ data, sourceOverride }) {
   const image = data.kind === 'carousel' ? data.slides[0] : data
   const localSource = usePhoto(sourceOverride ? null : image)
   const source = sourceOverride || localSource
   const filterId = useId()
   const { edit, usesRgb, style } = imageStyle(image?.edits, filterId)
+  if (!source && data.kind === 'video' && !data.path) return <MissingVideoPoster path={data.videoPath} />
   if (!source) return <div className="photo-placeholder"><Image size={25} /></div>
   const objectFit = data.kind === 'video' || edit.zoom > 100 ? 'cover' : 'contain'
   return <div className="photo-render">
@@ -92,7 +114,7 @@ function pinchGeometry(data, start, next, paperHeight) {
   }
 }
 
-function Piece({ item, stack, selected, draft, onPointerDown, onEdit, onActivate, onKeyDown, viewing, editing }) {
+function Piece({ item, stack, selected, draft, onPointerDown, onEdit, onActivate, onKeyDown, viewing, editing, mergeTarget }) {
   const data = { ...item.data, ...draft }
   const isMedia = mediaKinds.includes(data.kind)
   const duration = formatDuration(data.duration)
@@ -103,7 +125,7 @@ function Piece({ item, stack, selected, draft, onPointerDown, onEdit, onActivate
   }
   return (
     <div
-      className={`piece ${data.kind} ${data.font ?? ''} ${selected ? 'selected' : ''} ${viewing ? 'viewing' : ''}`}
+      className={`piece ${data.kind} ${data.font ?? ''} ${selected ? 'selected' : ''} ${viewing ? 'viewing' : ''} ${mergeTarget ? 'merge-target' : ''}`}
       style={style}
       role={isMedia || editing ? 'button' : undefined}
       tabIndex={isMedia || editing ? 0 : undefined}
@@ -117,6 +139,7 @@ function Piece({ item, stack, selected, draft, onPointerDown, onEdit, onActivate
       onKeyDown={event => onKeyDown(event, item)}
     >
       {data.tape && <span className="tape" aria-hidden="true" />}
+      {mergeTarget && <span className="merge-hint" dir="rtl">החזיקו לאיחוד</span>}
       {isMedia ? <>
         <div className="photograph">
           <Photo data={data} />
@@ -130,10 +153,12 @@ function Piece({ item, stack, selected, draft, onPointerDown, onEdit, onActivate
   )
 }
 
-export default function Canvas({ items, selected, onSelect, onChange, onEdit, onUpload, onDrop, pageId, drawing, onDraw, onErase, paperRef, onView, viewing, editing }) {
+export default function Canvas({ items, selected, onSelect, onChange, onEdit, onUpload, onDrop, pageId, drawing, onDraw, onErase, paperRef, onView, viewing, editing, onMerge }) {
   const frame = useRef(null)
   const gesture = useRef(null)
   const suppressedClick = useRef(null)
+  const merge = useRef(null)
+  const [mergeTarget, setMergeTarget] = useState(null)
   const [scale, setScale] = useState(1)
   const [screenHeight, setScreenHeight] = useState(() => window.innerHeight)
   const [draft, setDraft] = useState(null)
@@ -162,6 +187,11 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
     gesture.current = null
     suppressedClick.current = null
     setDraft(null)
+    setMergeTarget(null)
+    return () => {
+      if (merge.current) clearTimeout(merge.current.timer)
+      merge.current = null
+    }
   }, [pageId, editing])
 
   useEffect(() => {
@@ -180,8 +210,9 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
     if (!editing || event.button !== 0) return
     const active = gesture.current
     if (active) {
-      if (!['photo', 'carousel'].includes(active.item.data.kind) || active.type !== 'touch' || event.pointerType !== 'touch' || active.pointers.size !== 1) return
+      if (!mediaKinds.includes(active.item.data.kind) || active.type !== 'touch' || event.pointerType !== 'touch' || active.pointers.size !== 1) return
       event.stopPropagation()
+      clearMerge()
       active.capture.setPointerCapture(event.pointerId)
       active.pointers.set(event.pointerId, point(event))
       active.base = { ...active.base, ...active.changes }
@@ -199,6 +230,38 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
       pointers: new Map([[event.pointerId, anchor]]), moved: false,
     }
     event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  function clearMerge() {
+    if (!merge.current) return
+    clearTimeout(merge.current.timer)
+    merge.current = null
+    setMergeTarget(null)
+  }
+
+  function trackMerge(active) {
+    if (!onMerge || active.item.data.kind !== 'photo' || active.pinch || active.pointers.size !== 1) return
+    const bounds = frame.current.getBoundingClientRect()
+    const x = bounds.left + (active.changes.x + active.base.w / 2) * scale
+    const y = bounds.top + (active.changes.y + active.base.h / 2) * scale
+    const target = document.elementsFromPoint(x, y).map(element => element.closest('[data-item]'))
+      .filter(element => element && frame.current.contains(element))
+      .map(element => items.find(item => item.id === element.dataset.item))
+      .find(item => item && item.id !== active.item.id &&
+        (item.data.kind === 'photo' || (item.data.kind === 'carousel' && item.data.slides.length < maxCarouselPhotos)))
+    if (target?.id === merge.current?.targetId) return
+    clearMerge()
+    if (!target) return
+    setMergeTarget(target.id)
+    const timer = setTimeout(() => {
+      if (gesture.current !== active) return
+      clearMerge()
+      gesture.current = null
+      suppressedClick.current = active.item.id
+      setDraft(null)
+      onMerge(active.item, target)
+    }, 1400)
+    merge.current = { targetId: target.id, timer }
   }
 
   function movement(event) {
@@ -225,11 +288,13 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
     const active = gesture.current
     active.changes = { ...active.changes, ...next }
     setDraft({ id: active.item.id, ...active.changes })
+    trackMerge(active)
   }
 
   function finish(event) {
     const active = gesture.current
     if (!active?.pointers.has(event.pointerId)) return
+    clearMerge()
     const next = movement(event)
     if (next) active.changes = { ...active.changes, ...next }
     active.pointers.delete(event.pointerId)
@@ -284,6 +349,7 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
       onPointerUp={finish}
       onPointerCancel={event => {
         if (gesture.current?.pointers.has(event.pointerId)) {
+          clearMerge()
           gesture.current = null
           setDraft(null)
         }
@@ -299,7 +365,8 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
             return drawing && erased.includes(item.id) ? null : <SavedDrawing key={item.id} item={item} stack={index + 1} preview={movingDrawing?.id === item.id ? movingDrawing : null} />
           }
           return <Piece key={item.id} item={item} stack={index + 1} selected={selected === item.id} draft={draft?.id === item.id ? draft : null}
-            onPointerDown={start} onEdit={onEdit} onActivate={activate} onKeyDown={keyDown} viewing={viewing === item.id} editing={editing} />
+            onPointerDown={start} onEdit={onEdit} onActivate={activate} onKeyDown={keyDown} viewing={viewing === item.id} editing={editing}
+            mergeTarget={mergeTarget === item.id} />
         })}
         {drawing && <DrawingSurface key={pageId} settings={drawing} drawings={drawingItems} onDraw={onDraw} paperHeight={paperHeight}
           onErase={onErase} onErasePreview={setErased} onMove={onChange} onMovePreview={setMovingDrawing} stack={items.length + 1} />}

@@ -117,7 +117,8 @@ export default function PhotoViewer({ item, origin, onClose, onEdit }) {
 
   const kind = itemNames[item.data.kind]
   const label = item.data.label || `${kind} מהאלבום`
-  const photo = activeSlide ? { ...activeSlide, label: `תמונה ${index + 1} מתוך ${slides.length}` } : item.data
+  const caption = activeSlide?.label || item.data.label
+  const photo = activeSlide ? { ...activeSlide, label: caption || `תמונה ${index + 1} מתוך ${slides.length}` } : item.data
   return <dialog ref={dialog} className={`photo-viewer ${isVideo ? 'video-viewer' : ''} ${slides ? 'carousel-viewer' : ''}`} aria-label={label}
     onCancel={event => { event.preventDefault(); close() }} onKeyDown={onKey}>
     <div className="viewer-backdrop" ref={backdrop} onClick={() => close()} />
@@ -127,7 +128,7 @@ export default function PhotoViewer({ item, origin, onClose, onEdit }) {
         <div className="viewer-picture" ref={picture} onClick={isVideo || slides ? undefined : () => close()}
           onPointerDown={startSwipe} onPointerUp={finishSwipe} onPointerCancel={() => { swipe.current = null }}>
           {isVideo ? <VideoPlayer path={item.data.videoPath} poster={source} label={label} />
-            : <Photo key={activeSlide?.path} data={photo} sourceOverride={index === 0 ? source : undefined} />}
+            : <Photo key={activeSlide ? index : undefined} data={photo} sourceOverride={index === 0 ? source : undefined} />}
         </div>
         {slides && <>
           <button className="carousel-nav carousel-previous" aria-label="התמונה הקודמת" onClick={() => navigate(-1)}><ChevronRight size={24} /></button>
@@ -135,7 +136,7 @@ export default function PhotoViewer({ item, origin, onClose, onEdit }) {
         </>}
       </div>
       <figcaption className="viewer-actions">
-        {item.data.label && <span>{item.data.label}</span>}
+        {caption && <span>{caption}</span>}
         {slides && <span className="carousel-position" dir="ltr" aria-live="polite">{index + 1} / {slides.length}</span>}
         {onEdit && <button onClick={() => close(() => onEdit(item))}><Pencil size={15} /> עריכת {kind}</button>}
       </figcaption>

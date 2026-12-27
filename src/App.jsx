@@ -1,19 +1,24 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  ArrowDownToLine, ArrowRight, ArrowUpToLine, BookHeart, Check, ChevronDown, ChevronLeft,
+  ArrowDownToLine, ArrowRight, ArrowUpToLine, BookHeart, Check, ChevronDown, ChevronLeft, ClipboardList,
   ChevronRight, Cloud, CloudOff, ImagePlus, Images, Layers2, LockKeyhole, LogOut, MapPin,
   NotebookPen, Pencil, PencilLine, Plus, Sparkles, StickyNote, Trash2, Type, Video,
 } from 'lucide-react'
 import Canvas, { useMediaSource } from './Canvas'
 import { photoFrame } from './photoEdits'
 import PhotoViewer from './PhotoViewer'
-import Library, { AlbumOrderForm, NoteForm } from './Library'
+import AlbumMusic, { MusicSettings } from './AlbumMusic'
+import MoveItemsForm from './MoveItemsForm'
+import Library, { AlbumCoverForm, AlbumOrderForm, NoteForm } from './Library'
 import ImportDialog from './ImportDialog'
 import { DrawingTools } from './Drawing'
 import { inks, makeDrawing } from './drawing'
 import { AlbumForm, Dialog, ItemForm, Login, PageForm, StickerPicker } from './Dialogs'
 import { clamp, demoTitle, itemNames, maxCarouselPhotos, newItem, themes, width } from './model'
-import { prepareImage, privateIcon, removeAppIcon, removePhoto, removePhotos, removeVideo, saveAppIcon, savePhoto, saveVideo, supabase } from './storage'
+import {
+  MusicFileError, prepareImage, privateIcon, removeAlbumMusic, removeAppIcon, removePhoto, removePhotos,
+  removeVideo, saveAlbumMusic, saveAppIcon, savePhoto, saveVideo, supabase,
+} from './storage'
 import { prepareVideoUpload, previewVideo, videoAccept, videoCompressionThreshold, videoFormat, VideoSizeError } from './video'
 import { useScrapbook } from './useScrapbook'
 import { clearInstallIcons, useInstallIcon } from './useInstallIcon'
@@ -90,6 +95,7 @@ function Scrapbook({ user }) {
   const [uploadProgress, setUploadProgress] = useState(null)
   const [carouselProgress, setCarouselProgress] = useState(null)
   const [savingIcon, setSavingIcon] = useState(false)
+  const [savingMusic, setSavingMusic] = useState(false)
   const [compressing, setCompressing] = useState(false)
   const [drawing, setDrawing] = useState(false)
   const [editing, setEditing] = useState(false)
@@ -101,6 +107,8 @@ function Scrapbook({ user }) {
   const fileIntent = useRef('photo')
   const paper = useRef(null)
   const toolArea = useRef(null)
+  const fadeMusic = useRef(null)
+  const leavingAlbum = useRef(false)
   const { records, status, saving } = book
   const iconSource = useMediaSource(records.iconPath, privateIcon, 540000)?.url
   const icon = useInstallIcon(iconSource)
@@ -108,6 +116,7 @@ function Scrapbook({ user }) {
   const pages = records.pages.filter(entry => entry.album_id === album?.id).sort((a, b) => a.position - b.position)
   const page = pages.find(entry => entry.id === pageId) ?? pages[0]
   const pageIndex = pages.findIndex(entry => entry.id === page?.id)
+  const nextPagePosition = Math.max(0, ...pages.map(entry => entry.position)) + 1
   const items = records.items.filter(item => item.page_id === page?.id)
   const selectedItem = items.find(item => item.id === selected)
   const lastDrawing = drawnHere.findLast(id => items.some(item => item.id === id))
@@ -119,7 +128,14 @@ function Scrapbook({ user }) {
   const close = () => setModal(null)
   const doChange = promise => promise.catch(() => {})
   const viewerId = user?.id ?? 'local'
-  function goHome() {
+  async function goHome() {
+    if (leavingAlbum.current) return
+    const fade = fadeMusic.current?.()
+    if (fade) {
+      leavingAlbum.current = true
+      await fade
+      leavingAlbum.current = false
+    }
     setEditing(false)
     setDrawing(false)
     setViewer(null)
@@ -160,11 +176,54 @@ function Scrapbook({ user }) {
   function savePage(name) {
     if (modal.page) doChange(book.update('pages', modal.page.id, { title: name }))
     else {
-      const next = { id: crypto.randomUUID(), album_id: album.id, title: name, position: Math.max(0, ...pages.map(entry => entry.position)) + 1 }
+      const next = { id: crypto.randomUUID(), album_id: album.id, title: name, position: nextPagePosition }
       doChange(book.insert('pages', next))
       choosePage(next.id)
     }
     close()
+  }
+  async function moveItems(ids, destination, newTitle) {
+    const newPage = destination ? null : { id: crypto.randomUUID(), album_id: album.id, title: newTitle, position: nextPagePosition }
+    close()
+    setSelected(null)
+    try {
+      await book.moveItems(page.id, destination ?? newPage.id, ids, newPage)
+      notify(ids.length === 1 ? 'הפריט הועבר לעמוד היעד' : `${ids.length} פריטים הועברו לעמוד היעד`)
+    } catch {
+      notify('ההעברה לא נשמרה. נסו לבחור שוב את הפריטים.')
+    }
+  }
+  function mergePhotos(dragged, target) {
+    setSelected(target.id)
+    doChange(book.mergePhotos(dragged, target).then(() => notify('התמונות אוחדו לקרוסלה')))
+  }
+  async function uploadMusic(file, target) {
+    if (savingMusic) return
+    setSavingMusic(true)
+    let path
+    try {
+      path = await saveAlbumMusic(file, user)
+      const name = file.name.replace(/\.mp3$/i, '').trim().slice(0, 120) || 'מוזיקת האלבום'
+      await book.update('albums', target.id, { music_path: path, music_title: name })
+      setModal(current => current?.type === 'music' && current.albumId === target.id ? null : current)
+      notify('המוזיקה נוספה לאלבום')
+      await removeAlbumMusic(target.music_path).catch(() => {})
+    } catch (error) {
+      if (path && /^[0-9A-Z]{5}$/.test(error?.code)) await removeAlbumMusic(path).catch(() => {})
+      notify(error instanceof MusicFileError ? error.message : 'המוזיקה לא נשמרה. אפשר לנסות שוב.')
+    } finally {
+      setSavingMusic(false)
+    }
+  }
+  async function removeMusic(target) {
+    close()
+    try {
+      await book.update('albums', target.id, { music_path: null, music_title: null })
+      await removeAlbumMusic(target.music_path).catch(() => {})
+      notify('המוזיקה הוסרה מהאלבום')
+    } catch {
+      notify('לא הצלחנו להסיר את המוזיקה.')
+    }
   }
   function makeItem(kind, extra, neighbors = items) {
     const item = newItem(kind, page.id, neighbors, extra)
@@ -289,7 +348,8 @@ function Scrapbook({ user }) {
           const readyFormat = videoFormat(ready)
           setCompressing(false)
           setUploadProgress(0)
-          const preview = await previewVideo(ready, readyFormat)
+          let preview = await previewVideo(ready, readyFormat)
+          if (!preview.poster && ready !== file) preview = await previewVideo(file, format)
           videoPath = await saveVideo(ready, user, readyFormat, setUploadProgress)
           if (preview.poster) path = await savePhoto(preview.poster, user).catch(() => null)
           item = makeItem('video', {
@@ -392,6 +452,10 @@ function Scrapbook({ user }) {
             <button className="heading-kicker back-link" onClick={goHome}><ArrowRight size={15} /> כל האלבומים</button>
             <h1>{album.title}</h1>
             {album.description && <p>{album.description}</p>}
+            <AlbumMusic album={album} editing={editing} onExit={fadeMusic} manage={() => setModal({ type: 'music', albumId: album.id })} />
+            {editing && <button className="secondary album-cover-settings" onClick={() => setModal({ type: 'cover' })}>
+              <ImagePlus size={16} /> תמונת נושא
+            </button>}
           </div>
           <div className="album-heading-actions">
             {page && <PageNavigation pages={pages} page={page} pageIndex={pageIndex} choosePage={choosePage} setModal={setModal} editing={editing} />}
@@ -407,6 +471,10 @@ function Scrapbook({ user }) {
               <div className="toolbar" aria-label="הוספת פריטים">
                 {tools.map(({ kind, label, icon: Icon }) => <button key={kind} disabled={['photo', 'video', 'carousel'].includes(kind) && uploading}
                   onClick={() => action(kind)} aria-pressed={kind === 'drawing' ? drawing : undefined} className={`tool-button tool-${kind}`}><Icon size={17} strokeWidth={1.75} /> {label}</button>)}
+                {items.length > 0 && <button className="tool-button tool-move" disabled={uploading} onClick={() => {
+                  setDrawing(false)
+                  setModal({ type: 'move-items' })
+                }}><ClipboardList size={17} strokeWidth={1.75} /> העברה לעמוד</button>}
               </div>
               <div className="editor-tools-side">
                 {selectedItem && !drawing && <div className="selection-tools" aria-label="עריכת פריט">
@@ -424,7 +492,7 @@ function Scrapbook({ user }) {
               canUndo={Boolean(lastDrawing)} undo={() => eraseDrawings([lastDrawing])} finish={() => setDrawing(false)} />}
           </div>}
           <Canvas items={items} selected={selected} onSelect={setSelected} pageId={page.id} paperRef={paper} onView={viewPhoto} viewing={viewer?.item.id} editing={editing}
-            onChange={(id, patch) => doChange(book.updateItem(id, patch))} onEdit={edit} onUpload={() => action('photo')} onDrop={upload}
+            onChange={(id, patch) => doChange(book.updateItem(id, patch))} onEdit={edit} onUpload={() => action('photo')} onDrop={upload} onMerge={mergePhotos}
             drawing={drawing ? brush : null} onDraw={saveDrawing} onErase={eraseDrawings} />
         </section> : <div className="empty-library"><NotebookPen size={30} />
           {editing ? <button className="primary" onClick={() => setModal({ type: 'page' })}>הוספת עמוד</button> : <h2>אין עמודים באלבום עדיין</h2>}
@@ -455,6 +523,24 @@ function Scrapbook({ user }) {
         <button className="secondary" onClick={close}>ביטול</button></div>
     </Dialog>}
     {modal?.type === 'page' && <Dialog title={modal.page ? 'עריכת עמוד' : 'עמוד חדש'} onClose={close}><PageForm page={modal.page} onSave={savePage} /></Dialog>}
+    {modal?.type === 'cover' && album && <Dialog title="תמונת נושא לאלבום" onClose={close}>
+      <AlbumCoverForm album={album} items={records.items} pages={pages} onCancel={close} onSave={path => {
+        doChange(book.update('albums', album.id, { cover_path: path }).then(() => notify('תמונת הנושא נשמרה')))
+        close()
+      }} />
+    </Dialog>}
+    {modal?.type === 'move-items' && page && <Dialog title="העברת פריטים לעמוד אחר" onClose={close}>
+      <MoveItemsForm items={items} pages={pages.filter(entry => entry.id !== page.id)} selectedId={selectedItem?.id}
+        newPageName={`עמוד ${nextPagePosition}`} onMove={moveItems} onCancel={close} />
+    </Dialog>}
+    {modal?.type === 'music' && modal.albumId === album?.id && <Dialog title="מוזיקת האלבום" onClose={close}>
+      <MusicSettings title={album.music_title} busy={savingMusic} upload={file => uploadMusic(file, album)}
+        remove={() => setModal({ type: 'remove-music', albumId: album.id })} />
+    </Dialog>}
+    {modal?.type === 'remove-music' && modal.albumId === album?.id && <Dialog title="להסיר את השיר מהאלבום?" onClose={close}>
+      <div className="dialog-actions"><button className="primary" onClick={() => removeMusic(album)}>הסרת השיר</button>
+        <button className="secondary" onClick={close}>ביטול</button></div>
+    </Dialog>}
     {modal?.type === 'stickers' && <Dialog title="מה נדביק בעמוד?" onClose={close}><StickerPicker onPick={text => { addItem('sticker', { text }); close() }} /></Dialog>}
     {modal?.type === 'upload' && modal.kind === 'carousel' && <Dialog title="הוספת קרוסלה" onClose={close}>
       <button className="upload-area" onClick={() => pickFiles('carousel')}><Images size={32} strokeWidth={1.5} />

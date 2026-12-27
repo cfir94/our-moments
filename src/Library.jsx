@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, BookHeart, ChevronDown, ChevronUp, GripVertical, ListOrdered, MapPin, Pencil, Plus, StickyNote, Trash2 } from 'lucide-react'
 import { Photo } from './Canvas'
 import { Swatches } from './Dialogs'
-import { clamp, orderAlbums, themes } from './model'
+import { albumCoverChoices, clamp, coverKey, orderAlbums, themes } from './model'
+import { ItemPreview } from './MoveItemsForm'
 
 const colors = [
   { id: 'butter', name: 'חמאה', color: '#f6e5ac' },
@@ -16,11 +17,11 @@ const arrowSteps = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], Ar
 function AlbumCard({ album, records, open }) {
   const theme = themes.find(entry => entry.id === album.theme) ?? themes[0]
   const pages = records.pages.filter(page => page.album_id === album.id)
-  const pageIds = new Set(pages.map(page => page.id))
-  const coverPhoto = records.items.find(item => pageIds.has(item.page_id) && (item.data.kind === 'photo' || item.data.kind === 'carousel' || (item.data.kind === 'video' && item.data.path)))
+  const choices = albumCoverChoices(records.items, pages)
+  const coverPhoto = choices.find(photo => coverKey(photo) === album.cover_path) ?? choices[0]
   return <button className="album-card" onClick={() => open(album.id)} style={{ '--cover': theme.paper, '--cover-dark': theme.color, '--cover-ink': theme.ink }}>
     <div className="album-cover">
-      {coverPhoto ? <div className="cover-photo"><Photo data={coverPhoto.data} /></div> : <BookHeart size={52} strokeWidth={1.15} />}
+      {coverPhoto ? <div className="cover-photo"><Photo data={coverPhoto} /></div> : <BookHeart size={52} strokeWidth={1.15} />}
       <div className="album-binding" aria-hidden="true" />
     </div>
     <div className="album-card-body">
@@ -28,6 +29,33 @@ function AlbumCard({ album, records, open }) {
       <span className="album-open" aria-hidden="true"><ArrowLeft size={17} /></span>
     </div>
   </button>
+}
+
+export function AlbumCoverForm({ album, items, pages, onSave, onCancel }) {
+  const [selected, setSelected] = useState(album.cover_path ?? null)
+  const choices = albumCoverChoices(items, pages)
+  return <form className="form-stack" onSubmit={event => {
+    event.preventDefault()
+    onSave(selected)
+  }}>
+    {!choices.length && <p className="album-order-hint">הוסיפו תמונה לאלבום כדי לבחור אותה כתמונת נושא.</p>}
+    <div className="cover-picker" aria-label="בחירת תמונת נושא">
+      <button className="cover-choice cover-auto" type="button" aria-pressed={selected === null} onClick={() => setSelected(null)}>
+        <BookHeart size={22} /> תמונה אוטומטית
+      </button>
+      {choices.map((photo, index) => {
+        const key = coverKey(photo)
+        return <button className="cover-choice" type="button" key={key} aria-pressed={key === selected}
+          aria-label={photo.label ? `תמונה ${index + 1} · ${photo.label}` : `תמונה ${index + 1}`} onClick={() => setSelected(key)}>
+          <ItemPreview data={photo} />
+        </button>
+      })}
+    </div>
+    <div className="dialog-actions">
+      <button className="primary" disabled={selected === (album.cover_path ?? null)}>שמירת תמונת נושא</button>
+      <button className="secondary" type="button" onClick={onCancel}>ביטול</button>
+    </div>
+  </form>
 }
 
 export function AlbumOrderForm({ albums, order, onSave, onCancel }) {
@@ -72,7 +100,8 @@ export function AlbumOrderForm({ albums, order, onSave, onCancel }) {
 }
 
 function Note({ note, owned, open, remove, startDrag, moveByKey, style, floating = false, ghost = false }) {
-  return <article className={`shared-note note-${note.color}${floating ? ' floating-note' : ''}${ghost ? ' note-ghost' : ''}`} style={style}
+  return <article className={`shared-note note-${note.color}${floating ? ' floating-note' : ''}${ghost ? ' note-ghost' : ''}${note.width_px ? ' sized-note' : ''}`}
+    style={{ ...style, '--note-width': note.width_px ? `${note.width_px}px` : undefined }}
     aria-hidden={ghost || undefined} data-note={note.id}>
     <p dir="auto">{note.body}</p>
     {!ghost && <footer>
@@ -91,6 +120,7 @@ function Note({ note, owned, open, remove, startDrag, moveByKey, style, floating
 export function NoteForm({ note, draft, onSave }) {
   const initial = note ?? draft
   const [color, setColor] = useState(initial?.color ?? 'butter')
+  const [width, setWidth] = useState(initial?.width_px ?? null)
   return <form className="form-stack" onSubmit={event => {
     event.preventDefault()
     const field = event.currentTarget.elements.body
@@ -100,13 +130,17 @@ export function NoteForm({ note, draft, onSave }) {
       field.reportValidity()
       return
     }
-    onSave({ body, color })
+    onSave({ body, color, width_px: width })
   }}>
     <label>מה תרצו לכתוב?
       <textarea name="body" rows={4} dir="auto" maxLength={600} required autoFocus defaultValue={initial?.body}
         onChange={event => event.currentTarget.setCustomValidity('')} />
     </label>
     <Swatches colors={colors} selected={color} onChange={setColor} />
+    <label>גודל הפתק
+      <input type="range" dir="ltr" min="150" max="560" step="5" value={width ?? 235}
+        onChange={event => setWidth(Number(event.target.value))} />
+    </label>
     <button className="primary submit">{note ? 'שמירת פתק' : 'בחירת מקום להדבקה'}</button>
   </form>
 }
@@ -137,13 +171,14 @@ export default function Library({ records, viewerId, openAlbum, create, sortAlbu
     return () => window.removeEventListener('keydown', escape)
   }, [pending, cancelPlacement])
 
-  function noteWidth() {
-    return Math.min(264, Math.max(176, surface.current.clientWidth * .24))
+  function noteWidth(note) {
+    const width = surface.current.clientWidth
+    return Math.min(width, note.width_px ?? clamp(width * .24, 176, 264))
   }
 
-  function at(clientX, clientY, offsetX, offsetY) {
+  function at(clientX, clientY, offsetX, offsetY, note) {
     const bounds = surface.current.getBoundingClientRect()
-    const travel = Math.max(1, bounds.width - noteWidth())
+    const travel = Math.max(1, bounds.width - noteWidth(note))
     return {
       x_position: Math.round(clamp((clientX - bounds.left - offsetX) / travel, 0, 1) * 10000),
       y_position: Math.round(clamp(clientY - bounds.top - offsetY, 0, Math.min(100000, surface.current.offsetHeight - 48))),
@@ -154,12 +189,12 @@ export default function Library({ records, viewerId, openAlbum, create, sortAlbu
     if (!pending || event.target.closest('[data-placement-controls]') || event.detail === 0) return
     event.preventDefault()
     event.stopPropagation()
-    placeNote(at(event.clientX, event.clientY, noteWidth() / 2, 20))
+    placeNote(at(event.clientX, event.clientY, noteWidth(pending) / 2, 20, pending))
   }
 
   function putOnBoard() {
     const rect = notesSection.current.getBoundingClientRect()
-    placeNote(at(rect.right - noteWidth() / 2, rect.top + 70, noteWidth() / 2, 0))
+    placeNote(at(rect.right - noteWidth(pending) / 2, rect.top + 70, noteWidth(pending) / 2, 0, pending))
   }
 
   function startDrag(event, note) {
@@ -167,20 +202,20 @@ export default function Library({ records, viewerId, openAlbum, create, sortAlbu
     const bounds = event.currentTarget.closest('article').getBoundingClientRect()
     drag.current = {
       note, pointer: event.pointerId, x: event.clientX, y: event.clientY,
-      offsetX: (event.clientX - bounds.left) * noteWidth() / bounds.width, offsetY: event.clientY - bounds.top,
+      offsetX: (event.clientX - bounds.left) * noteWidth(note) / bounds.width, offsetY: event.clientY - bounds.top,
     }
     surface.current.setPointerCapture(event.pointerId)
   }
 
   function movePointer(event) {
     if (pending && event.pointerType === 'mouse') {
-      setPreview(at(event.clientX, event.clientY, noteWidth() / 2, 20))
+      setPreview(at(event.clientX, event.clientY, noteWidth(pending) / 2, 20, pending))
       return
     }
     const active = drag.current
     if (active?.pointer !== event.pointerId) return
     if (!active.position && Math.hypot(event.clientX - active.x, event.clientY - active.y) < 4) return
-    active.position = at(event.clientX, event.clientY, active.offsetX, active.offsetY)
+    active.position = at(event.clientX, event.clientY, active.offsetX, active.offsetY, active.note)
     setMoving({ ...active.note, ...active.position })
   }
 
@@ -188,7 +223,7 @@ export default function Library({ records, viewerId, openAlbum, create, sortAlbu
     const active = drag.current
     if (active?.pointer !== event.pointerId) return
     drag.current = null
-    if (!cancelled && active.position) moveNote(active.note, at(event.clientX, event.clientY, active.offsetX, active.offsetY))
+    if (!cancelled && active.position) moveNote(active.note, at(event.clientX, event.clientY, active.offsetX, active.offsetY, active.note))
     setMoving(null)
   }
 
@@ -199,7 +234,7 @@ export default function Library({ records, viewerId, openAlbum, create, sortAlbu
     const [dx, dy] = direction
     const step = event.shiftKey ? 38 : 10
     const rect = event.currentTarget.closest('article').getBoundingClientRect()
-    moveNote(note, at(rect.left + dx * step, rect.top + dy * step, 0, 0))
+    moveNote(note, at(rect.left + dx * step, rect.top + dy * step, 0, 0, note))
     requestAnimationFrame(() => surface.current?.querySelector(`[data-note="${CSS.escape(note.id)}"] .note-grip`)?.focus({ preventScroll: true }))
   }
 

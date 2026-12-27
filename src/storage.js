@@ -66,17 +66,14 @@ export async function saveAppIcon(file, user) {
   return path
 }
 
-export async function saveVideo(file, user, format, onProgress) {
-  if (file.size > videoLimit) throw new Error('אפשר להעלות סרטון בגודל של עד 50 מ״ב.')
-  const path = `${user?.id ?? 'local'}/${crypto.randomUUID()}.${format.extension}`
-  const blob = file.slice(0, file.size, format.type)
+async function uploadMedia(bucket, path, blob, onProgress) {
   if (!supabase) {
     await local(store => store.put(blob, path), 'readwrite')
     return path
   }
   const chunks = 6 * 1024 * 1024
   if (blob.size <= chunks) {
-    const { error } = await supabase.storage.from('videos').upload(path, blob, { contentType: format.type })
+    const { error } = await supabase.storage.from(bucket).upload(path, blob, { contentType: blob.type })
     if (error) throw error
     return path
   }
@@ -92,7 +89,7 @@ export async function saveVideo(file, user, format, onProgress) {
       uploadDataDuringCreation: true,
       storeFingerprintForResuming: false,
       retryDelays: [0, 1200, 3000, 6000, 12000],
-      metadata: { bucketName: 'videos', objectName: path, contentType: format.type, cacheControl: '3600' },
+      metadata: { bucketName: bucket, objectName: path, contentType: blob.type, cacheControl: '3600' },
       onBeforeRequest: async request => {
         const { data, error } = await supabase.auth.getSession()
         if (error || !data.session) throw error ?? new Error('Sign-in required')
@@ -106,6 +103,26 @@ export async function saveVideo(file, user, format, onProgress) {
     upload.start()
   })
   return path
+}
+
+export async function saveVideo(file, user, format, onProgress) {
+  if (file.size > videoLimit) throw new Error('אפשר להעלות סרטון בגודל של עד 50 מ״ב.')
+  const path = `${user?.id ?? 'local'}/${crypto.randomUUID()}.${format.extension}`
+  return uploadMedia('videos', path, file.slice(0, file.size, format.type), onProgress)
+}
+
+export const musicLimitMb = 20
+export class MusicFileError extends Error {}
+
+export async function saveAlbumMusic(file, user) {
+  if (!file.size || (!/\.mp3$/i.test(file.name) && file.type !== 'audio/mpeg')) throw new MusicFileError('בחרו קובץ MP3.')
+  if (file.size > musicLimitMb * 1024 * 1024) throw new MusicFileError(`אפשר להעלות קובץ MP3 בגודל של עד ${musicLimitMb} מ״ב.`)
+  const header = new Uint8Array(await file.slice(0, 4).arrayBuffer())
+  const hasId3 = header[0] === 0x49 && header[1] === 0x44 && header[2] === 0x33
+  const hasAudioFrame = header[0] === 0xff && (header[1] & 0xe6) === 0xe2
+  if (!hasId3 && !hasAudioFrame) throw new MusicFileError('הקובץ שבחרתם אינו קובץ MP3 תקין.')
+  const path = `${user?.id ?? 'local'}/${crypto.randomUUID()}.mp3`
+  return uploadMedia('album-music', path, file.slice(0, file.size, 'audio/mpeg'))
 }
 
 async function removeMediaObjects(bucket, paths) {
@@ -131,6 +148,16 @@ export function removePhoto(path) {
 
 export function removeVideo(path) {
   return removeMediaObjects('videos', [path])
+}
+
+export function removeAlbumMusic(path) {
+  return removeMediaObjects('album-music', [path])
+}
+
+export async function privateAlbumMusic(path) {
+  const { data, error } = await supabase.storage.from('album-music').createSignedUrl(path, 3600)
+  if (error) throw error
+  return data.signedUrl
 }
 
 export function removeAppIcon(path) {

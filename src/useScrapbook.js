@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { mergeCarouselData } from './model'
 import { loadLocal, loadRemote, saveLocal, supabase } from './storage'
 
 const blank = { albums: [], pages: [], items: [], shared_notes: [] }
@@ -86,10 +87,10 @@ export function useScrapbook(user, notify) {
   }
 
   function addSharedNote(note) {
-    const { id, body, color, x_position, y_position } = note
+    const { id, body, color, x_position, y_position, width_px } = note
     const data = current.current
     return change({ ...data, shared_notes: [...data.shared_notes, note] }, () =>
-      supabase.from('shared_notes').insert({ id, body, color, x_position, y_position }))
+      supabase.from('shared_notes').insert({ id, body, color, x_position, y_position, width_px }))
   }
 
   function setAppIcon(path) {
@@ -136,6 +137,30 @@ export function useScrapbook(user, notify) {
     )
   }
 
+  function moveItems(sourcePage, targetPage, ids, newPage) {
+    const data = current.current
+    const moving = new Set(ids)
+    return change({
+      ...data,
+      pages: newPage ? [...data.pages, newPage] : data.pages,
+      items: data.items.map(item => item.page_id === sourcePage && moving.has(item.id) ? { ...item, page_id: targetPage } : item),
+    }, () => supabase.rpc('move_album_items', {
+      source_page: sourcePage, target_page: targetPage, item_ids: ids, new_page_title: newPage?.title ?? null,
+    }))
+  }
+
+  function mergePhotos(dragged, target) {
+    const data = current.current
+    const merged = mergeCarouselData(dragged.data, target.data)
+    return change({
+      ...data,
+      items: data.items.filter(item => item.id !== dragged.id)
+        .map(item => item.id === target.id ? { ...item, data: merged } : item),
+    }, () => supabase.rpc('merge_album_photos', {
+      dragged_id: dragged.id, target_id: target.id, dragged_data: dragged.data, target_data: target.data, carousel_data: merged,
+    }))
+  }
+
   function updateItem(id, patch) {
     const item = current.current.items.find(row => row.id === id)
     if (!item) return Promise.resolve()
@@ -146,5 +171,5 @@ export function useScrapbook(user, notify) {
     )
   }
 
-  return { records, status, saving, refresh, createAlbum, addSharedNote, setAppIcon, setAlbumOrder, insert, insertMany, update, remove, removeDrawings, updateItem }
+  return { records, status, saving, refresh, createAlbum, addSharedNote, setAppIcon, setAlbumOrder, insert, insertMany, update, remove, removeDrawings, moveItems, mergePhotos, updateItem }
 }

@@ -85,6 +85,34 @@ export function orderAlbums(albums, order = []) {
   return [...ordered, ...remaining.values()]
 }
 
+export function coverKey(photo) {
+  return photo.path ?? photo.asset
+}
+
+export function albumCoverChoices(items, pages) {
+  const pageIds = new Set(pages.map(page => page.id))
+  const choices = new Map()
+  for (const { page_id, data } of items) {
+    if (!pageIds.has(page_id)) continue
+    const photos = data.kind === 'carousel' ? data.slides
+      : data.kind === 'photo' || data.kind === 'video' ? [data] : []
+    for (const photo of photos) {
+      const key = coverKey(photo)
+      if (key && !choices.has(key)) choices.set(key, { ...photo, kind: 'photo' })
+    }
+  }
+  return [...choices.values()]
+}
+
+export function mergeCarouselData(dragged, target) {
+  function slide(photo) {
+    const { path, asset, aspect, edits, label } = photo
+    return { path, asset, aspect, edits, label }
+  }
+  const slides = target.kind === 'carousel' ? target.slides : [slide(target)]
+  return { ...target, kind: 'carousel', slides: [...slides, slide(dragged)] }
+}
+
 export function clamp(value, min, max) {
   return Math.max(min, Math.min(value, max))
 }
