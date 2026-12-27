@@ -1,0 +1,120 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { loadLocal, loadRemote, saveLocal, supabase } from './storage'
+
+const blank = { albums: [], pages: [], items: [] }
+
+export function useScrapbook(user, notify) {
+  const [records, setRecords] = useState(blank)
+  const [status, setStatus] = useState('loading')
+  const [saving, setSaving] = useState(0)
+  const current = useRef(blank)
+  const pending = useRef(0)
+  const revision = useRef(0)
+  const scope = useRef(0)
+  const queue = useRef(Promise.resolve())
+  const activeUser = user?.id
+
+  const refresh = useCallback(async () => {
+    if (pending.current || (supabase && !activeUser)) return
+    const version = ++revision.current
+    try {
+      const next = await (supabase ? loadRemote() : loadLocal())
+      if (version !== revision.current || pending.current) return
+      current.current = next ?? blank
+      setRecords(current.current)
+      setStatus(next ? 'ready' : 'denied')
+    } catch {
+      if (version === revision.current) setStatus(previous => previous === 'ready' ? 'offline' : 'error')
+    }
+  }, [activeUser])
+
+  useEffect(() => {
+    setStatus('loading')
+    setRecords(blank)
+    current.current = blank
+    refresh()
+    if (supabase && activeUser) {
+      const timer = window.setInterval(() => {
+        if (document.visibilityState === 'visible') refresh()
+      }, 7000)
+      window.addEventListener('focus', refresh)
+      return () => {
+        clearInterval(timer)
+        window.removeEventListener('focus', refresh)
+        revision.current++
+        scope.current++
+      }
+    }
+    return () => {
+      revision.current++
+      scope.current++
+    }
+  }, [activeUser, refresh])
+
+  function change(next, remote) {
+    const version = scope.current
+    current.current = next
+    setRecords(next)
+    revision.current++
+    pending.current++
+    setSaving(pending.current)
+    const job = queue.current.catch(() => {}).then(async () => {
+      if (version !== scope.current) return
+      if (supabase) {
+        const response = await remote()
+        if (response?.error) throw response.error
+      } else {
+        await saveLocal(next)
+      }
+    })
+    queue.current = job
+    job.catch(() => notify('השינוי לא נשמר. אפשר לנסות שוב.')).finally(() => {
+      pending.current--
+      setSaving(pending.current)
+      if (!pending.current && supabase) refresh()
+    })
+    return job
+  }
+
+  function createAlbum(album, page) {
+    const data = current.current
+    return change({ ...data, albums: [...data.albums, album], pages: [...data.pages, page] }, () =>
+      supabase.rpc('create_album_with_page', {
+        album_id: album.id, album_title: album.title, album_description: album.description,
+        album_theme: album.theme, page_id: page.id, page_title: page.title,
+      }))
+  }
+
+  function insert(table, row) {
+    const data = current.current
+    return change({ ...data, [table]: [...data[table], row] }, () => supabase.from(table).insert(row))
+  }
+
+  function update(table, id, patch) {
+    const data = current.current
+    return change(
+      { ...data, [table]: data[table].map(row => row.id === id ? { ...row, ...patch } : row) },
+      () => supabase.from(table).update(patch).eq('id', id).select('id').single(),
+    )
+  }
+
+  function remove(table, id) {
+    const data = current.current
+    return change(
+      { ...data, [table]: data[table].filter(row => row.id !== id) },
+      () => supabase.from(table).delete().eq('id', id).select('id').single(),
+    )
+  }
+
+  function updateItem(id, patch) {
+    const item = current.current.items.find(row => row.id === id)
+    if (!item) return Promise.resolve()
+    const data = current.current
+    return change(
+      { ...data, items: data.items.map(row => row.id === id ? { ...row, data: { ...row.data, ...patch } } : row) },
+      () => supabase.rpc('patch_scrapbook_item', { item_id: id, patch }),
+    )
+  }
+
+  return { records, status, saving, refresh, createAlbum, insert, update, remove, updateItem }
+}

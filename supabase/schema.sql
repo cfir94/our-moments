@@ -1,0 +1,104 @@
+create schema if not exists scrapbook_private;
+revoke all on schema scrapbook_private from public;
+grant usage on schema scrapbook_private to authenticated;
+
+create table scrapbook_private.editors (
+  email text primary key check (email = lower(email))
+);
+
+create function scrapbook_private.can_edit()
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from auth.users as account
+    join scrapbook_private.editors as editor on editor.email = lower(account.email)
+    where account.id = (select auth.uid())
+      and account.email_confirmed_at is not null
+  )
+$$;
+revoke all on function scrapbook_private.can_edit() from public, anon, authenticated;
+grant execute on function scrapbook_private.can_edit() to authenticated;
+
+create table public.scrapbook_settings (
+  id smallint primary key default 1 check (id = 1),
+  title text not null,
+  people text[] not null default '{}'
+);
+create table public.albums (
+  id uuid primary key,
+  title text not null check (char_length(trim(title)) between 1 and 80),
+  description text not null default '' check (char_length(description) <= 240),
+  theme text not null check (theme in ('rose', 'peach', 'sage', 'lavender', 'sand', 'blue')),
+  created_at timestamptz not null default now()
+);
+create table public.pages (
+  id uuid primary key,
+  album_id uuid not null references public.albums(id) on delete cascade,
+  title text not null check (char_length(trim(title)) between 1 and 64),
+  position integer not null check (position > 0),
+  created_at timestamptz not null default now()
+);
+create index pages_album_order on public.pages (album_id, position, created_at);
+create table public.items (
+  id uuid primary key,
+  page_id uuid not null references public.pages(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  data jsonb not null check (
+    jsonb_typeof(data) = 'object'
+    and data ? 'kind' and data ->> 'kind' in ('photo', 'note', 'text', 'sticker')
+    and octet_length(data::text) <= 12000
+  )
+);
+create index items_page on public.items (page_id);
+
+alter table public.scrapbook_settings enable row level security;
+alter table public.albums enable row level security;
+alter table public.pages enable row level security;
+alter table public.items enable row level security;
+
+revoke all on public.scrapbook_settings, public.albums, public.pages, public.items from public, anon, authenticated;
+grant select on public.scrapbook_settings to authenticated;
+grant select, insert, update on public.albums, public.pages to authenticated;
+grant select, insert, update, delete on public.items to authenticated;
+
+create policy read_scrapbook_settings on public.scrapbook_settings for select to authenticated using ((select scrapbook_private.can_edit()));
+create policy edit_albums on public.albums for all to authenticated using ((select scrapbook_private.can_edit())) with check ((select scrapbook_private.can_edit()));
+create policy edit_pages on public.pages for all to authenticated using ((select scrapbook_private.can_edit())) with check ((select scrapbook_private.can_edit()));
+create policy edit_items on public.items for all to authenticated using ((select scrapbook_private.can_edit())) with check ((select scrapbook_private.can_edit()));
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('photos', 'photos', false, 8000000, array['image/jpeg', 'image/webp']);
+
+create policy read_scrapbook_photos on storage.objects for select to authenticated
+using (bucket_id = 'photos' and (select scrapbook_private.can_edit()));
+create policy upload_scrapbook_photos on storage.objects for insert to authenticated
+with check (bucket_id = 'photos' and (select scrapbook_private.can_edit()) and
+  name ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}\.(jpg|webp)$' and (storage.foldername(name))[1] = (select auth.uid())::text);
+create policy delete_scrapbook_photos on storage.objects for delete to authenticated
+using (bucket_id = 'photos' and (select scrapbook_private.can_edit()));
+
+create function public.create_album_with_page(album_id uuid, album_title text, album_description text, album_theme text, page_id uuid, page_title text)
+returns void
+language plpgsql security invoker set search_path = ''
+as $$
+begin
+  insert into public.albums (id, title, description, theme) values (album_id, album_title, album_description, album_theme);
+  insert into public.pages (id, album_id, title, position) values (page_id, album_id, page_title, 1);
+end
+$$;
+revoke all on function public.create_album_with_page(uuid, text, text, text, uuid, text) from public, anon, authenticated;
+grant execute on function public.create_album_with_page(uuid, text, text, text, uuid, text) to authenticated;
+
+create function public.patch_scrapbook_item(item_id uuid, patch jsonb)
+returns void
+language plpgsql security invoker set search_path = ''
+as $$
+begin
+  update public.items set data = data || patch where id = item_id;
+  if not found then raise exception 'Item not available'; end if;
+end
+$$;
+revoke all on function public.patch_scrapbook_item(uuid, jsonb) from public, anon, authenticated;
+grant execute on function public.patch_scrapbook_item(uuid, jsonb) to authenticated;

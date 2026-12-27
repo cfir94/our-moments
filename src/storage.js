@@ -1,0 +1,112 @@
+import { createClient } from '@supabase/supabase-js'
+import { production } from './production'
+import { sample } from './model'
+
+const url = import.meta.env.VITE_SUPABASE_URL || (import.meta.env.PROD && production.supabaseUrl)
+const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || (import.meta.env.PROD && production.supabasePublishableKey)
+export const supabase = url && key ? createClient(url, key) : null
+
+const database = new Promise((resolve, reject) => {
+  const request = indexedDB.open('our-moments-1', 1)
+  request.onupgradeneeded = () => request.result.createObjectStore('scrapbook')
+  request.onsuccess = () => resolve(request.result)
+  request.onerror = () => reject(request.error)
+})
+database.catch(() => {})
+
+async function local(action, mode = 'readonly') {
+  const db = await database
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction('scrapbook', mode)
+    const request = action(transaction.objectStore('scrapbook'))
+    transaction.oncomplete = () => resolve(request?.result)
+    transaction.onerror = () => reject(transaction.error)
+    transaction.onabort = () => reject(transaction.error)
+  })
+}
+
+export async function loadLocal() {
+  return (await local(store => store.get('records'))) ?? sample()
+}
+
+export function saveLocal(records) {
+  return local(store => store.put(records, 'records'), 'readwrite')
+}
+
+export function localPhoto(path) {
+  return local(store => store.get(path))
+}
+
+export async function savePhoto(file, user) {
+  const path = `${user?.id ?? 'local'}/${crypto.randomUUID()}.${file.type === 'image/webp' ? 'webp' : 'jpg'}`
+  if (!supabase) {
+    await local(store => store.put(file, path), 'readwrite')
+    return path
+  }
+  const { error } = await supabase.storage.from('photos').upload(path, file)
+  if (error) throw error
+  return path
+}
+
+export async function removePhoto(path) {
+  if (!path) return
+  if (!supabase) {
+    await local(store => store.delete(path), 'readwrite')
+    return
+  }
+  const { error } = await supabase.storage.from('photos').remove([path])
+  if (error) throw error
+}
+
+export async function privatePhoto(path) {
+  const { data, error } = await supabase.storage.from('photos').createSignedUrl(path, 600)
+  if (error) throw error
+  return data.signedUrl
+}
+
+async function readRows(table, orderBy) {
+  const batchSize = 500
+  const rows = []
+  for (let start = 0; ; start += batchSize) {
+    const { data, error } = await supabase.from(table).select().order(orderBy).order('id').range(start, start + batchSize - 1)
+    if (error) throw error
+    rows.push(...data)
+    if (data.length < batchSize) return rows
+  }
+}
+
+export async function loadRemote() {
+  const [settings, albums, pages, items] = await Promise.all([
+    supabase.from('scrapbook_settings').select('title, people').eq('id', 1).maybeSingle(),
+    readRows('albums', 'created_at'),
+    readRows('pages', 'position'),
+    readRows('items', 'created_at'),
+  ])
+  if (settings.error) throw settings.error
+  if (!settings.data) return null
+  return { title: settings.data.title, people: settings.data.people, albums, pages, items }
+}
+
+export async function prepareImage(file) {
+  if (!file.type.startsWith('image/') || file.size > 30 * 1024 * 1024) throw new Error('בחרו תמונה בגודל של עד 30 מ״ב')
+  const bitmap = await createImageBitmap(file)
+  try {
+    const ratio = Math.min(1, 1800 / Math.max(bitmap.width, bitmap.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(bitmap.width * ratio))
+    canvas.height = Math.max(1, Math.round(bitmap.height * ratio))
+    const context = canvas.getContext('2d')
+    context.fillStyle = '#fff'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.89))
+    if (!blob || !['image/webp', 'image/jpeg'].includes(blob.type)) {
+      const jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.88))
+      if (!jpeg) throw new Error('לא הצלחנו לקרוא את התמונה')
+      return jpeg
+    }
+    return blob
+  } finally {
+    bitmap.close()
+  }
+}
