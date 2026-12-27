@@ -50,6 +50,38 @@ export async function savePhoto(file, user) {
   return path
 }
 
+export async function saveAppIcon(file, user) {
+  if (!file.type.startsWith('image/') || file.size > 30 * 1024 * 1024) {
+    throw new Error('בחרו תמונה בגודל של עד 30 מ״ב.')
+  }
+  const bitmap = await createImageBitmap(file)
+  const canvas = document.createElement('canvas')
+  const size = 180
+  canvas.width = size
+  canvas.height = size
+  try {
+    const context = canvas.getContext('2d')
+    const scale = size / Math.max(bitmap.width, bitmap.height)
+    const width = bitmap.width * scale
+    const height = bitmap.height * scale
+    context.fillStyle = '#fcf9f6'
+    context.fillRect(0, 0, size, size)
+    context.drawImage(bitmap, (size - width) / 2, (size - height) / 2, width, height)
+  } finally {
+    bitmap.close()
+  }
+  const icon = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
+  if (!icon) throw new Error('לא הצלחנו להכין אייקון מהתמונה.')
+  const path = `${user?.id ?? 'local'}/${crypto.randomUUID()}.png`
+  if (!supabase) {
+    await local(store => store.put(icon, path), 'readwrite')
+  } else {
+    const { error } = await supabase.storage.from('app-icons').upload(path, icon, { cacheControl: '600' })
+    if (error) throw error
+  }
+  return path
+}
+
 export async function saveVideo(file, user, format, onProgress) {
   if (file.size > videoLimit) throw new Error('אפשר להעלות סרטון בגודל של עד 50 מ״ב.')
   const path = `${user?.id ?? 'local'}/${crypto.randomUUID()}.${format.extension}`
@@ -92,22 +124,39 @@ export async function saveVideo(file, user, format, onProgress) {
   return path
 }
 
-async function removeMediaObject(bucket, path) {
-  if (!path) return
+async function removeMediaObjects(bucket, paths) {
+  const existing = paths.filter(Boolean)
+  if (!existing.length) return
   if (!supabase) {
-    await local(store => store.delete(path), 'readwrite')
+    await local(store => {
+      for (const path of existing) store.delete(path)
+    }, 'readwrite')
     return
   }
-  const { error } = await supabase.storage.from(bucket).remove([path])
+  const { error } = await supabase.storage.from(bucket).remove(existing)
   if (error) throw error
 }
 
+export function removePhotos(paths) {
+  return removeMediaObjects('photos', paths)
+}
+
 export function removePhoto(path) {
-  return removeMediaObject('photos', path)
+  return removePhotos([path])
 }
 
 export function removeVideo(path) {
-  return removeMediaObject('videos', path)
+  return removeMediaObjects('videos', [path])
+}
+
+export function removeAppIcon(path) {
+  return removeMediaObjects('app-icons', [path])
+}
+
+export async function privateIcon(path) {
+  const { data, error } = await supabase.storage.from('app-icons').createSignedUrl(path, 600)
+  if (error) throw error
+  return data.signedUrl
 }
 
 export async function privateVideo(path) {
@@ -135,7 +184,7 @@ async function readRows(table, orderBy) {
 
 export async function loadRemote() {
   const [settings, albums, pages, items, shared_notes] = await Promise.all([
-    supabase.from('scrapbook_settings').select('title, people').eq('id', 1).maybeSingle(),
+    supabase.from('scrapbook_settings').select('title, people, icon_path').eq('id', 1).maybeSingle(),
     readRows('albums', 'created_at'),
     readRows('pages', 'position'),
     readRows('items', 'created_at'),
@@ -143,7 +192,7 @@ export async function loadRemote() {
   ])
   if (settings.error) throw settings.error
   if (!settings.data) return null
-  return { title: settings.data.title, people: settings.data.people, albums, pages, items, shared_notes }
+  return { title: settings.data.title, people: settings.data.people, iconPath: settings.data.icon_path, albums, pages, items, shared_notes }
 }
 
 export async function prepareImage(file) {

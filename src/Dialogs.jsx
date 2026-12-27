@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useId, useRef, useState } from 'react'
 import { ArrowLeft, BookHeart, Crop, LockKeyhole, RotateCcw, SlidersHorizontal, Sparkles, X } from 'lucide-react'
 import { clamp, itemNames, stickers, themes, width } from './model'
 import { supabase } from './storage'
@@ -7,16 +7,17 @@ import { defaultEdits, presets } from './photoEdits'
 
 export function Dialog({ title, children, onClose, wide = false }) {
   const dialog = useRef(null)
+  const titleId = useId()
   useEffect(() => {
     const element = dialog.current
     element.showModal()
     return () => element.close()
   }, [])
-  return <dialog ref={dialog} className={wide ? 'wide-dialog' : ''} onCancel={event => { event.preventDefault(); onClose?.() }}
+  return <dialog ref={dialog} aria-labelledby={titleId} className={wide ? 'wide-dialog' : ''} onCancel={event => { event.preventDefault(); onClose?.() }}
     onClick={event => { if (event.target === event.currentTarget) onClose?.() }}>
     <div className="dialog-inner">
       {onClose && <button className="icon-button dialog-close" onClick={onClose} aria-label="סגירה"><X size={19} /></button>}
-      <h2>{title}</h2>
+      <h2 id={titleId}>{title}</h2>
       {children}
     </div>
   </dialog>
@@ -65,7 +66,7 @@ const noteColors = [
 
 function LayoutFields({ data }) {
   return <div className="form-columns">
-    <label>רוחב<input name="width" type="number" min={data.kind === 'photo' || data.kind === 'video' ? 104 : 38} max={Math.min(640, Math.floor(540 * data.w / data.h))} defaultValue={data.w} required /></label>
+    <label>רוחב<input name="width" type="number" min={['photo', 'video', 'carousel'].includes(data.kind) ? 104 : 38} max={Math.min(640, Math.floor(540 * data.w / data.h))} defaultValue={data.w} required /></label>
     <label>סיבוב (מעלות)<input name="rotation" type="number" min="-180" max="180" defaultValue={data.rotation} required /></label>
   </div>
 }
@@ -82,18 +83,18 @@ function ItemActions({ onDelete }) {
 
 export function ItemForm(props) {
   if (props.item.data.kind === 'photo') return <PhotoForm {...props} />
-  if (props.item.data.kind === 'video') return <VideoForm {...props} />
+  if (['video', 'carousel'].includes(props.item.data.kind)) return <MediaCaptionForm {...props} />
   return <TextItemForm {...props} />
 }
 
-function VideoForm({ item, onSave, onDelete }) {
+function MediaCaptionForm({ item, onSave, onDelete }) {
   const { data } = item
   return <form className="form-stack" onSubmit={event => {
     event.preventDefault()
     const values = new FormData(event.currentTarget)
     onSave({ ...geometry(data, values), label: values.get('caption').trim() })
   }}>
-    <label>כיתוב לסרטון<input name="caption" defaultValue={data.label} maxLength={52} autoFocus /></label>
+    <label>{data.kind === 'carousel' ? 'כיתוב לקרוסלה' : 'כיתוב לסרטון'}<input name="caption" defaultValue={data.label} maxLength={52} autoFocus /></label>
     <LayoutFields data={data} />
     <ItemActions onDelete={onDelete} />
   </form>

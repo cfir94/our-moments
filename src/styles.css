@@ -43,6 +43,7 @@ button svg { flex: none; }
   width: 41px; height: 41px; border-radius: 14px; background: #f5e4ea; color: #a35977;
   display: inline-grid; place-items: center; flex: none;
 }
+.brand-mark img { height: 100%; border-radius: inherit; object-fit: contain; }
 .main-nav { display: flex; height: 100%; align-items: center; gap: 8px; }
 .main-nav button { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 9px; color: #79666b; font-weight: 700; white-space: nowrap; }
 .main-nav button:hover, .main-nav .current { color: var(--accent-dark); background: #f8eaf0; }
@@ -119,9 +120,9 @@ h1, h2, p { margin: 0; }
 .piece { position: absolute; cursor: default; user-select: none; display: grid; }
 .is-editing .piece { touch-action: none; cursor: grab; }
 .is-editing .piece:active { cursor: grabbing; }
-.is-editing .piece.photo { cursor: grab; }
+.is-editing .piece.photo, .is-editing .piece.carousel { cursor: grab; }
 .piece.selected { outline: 2px dashed #ad5b7f; outline-offset: 5px; }
-.piece.photo {
+.piece.photo, .piece.carousel {
   background: #fffdf6; padding: 12px 12px 8px; box-shadow: 0 6px 12px #634f4933, 0 1px 2px #4f393844;
   grid-template-rows: minmax(0, 1fr) 40px;
 }
@@ -364,8 +365,8 @@ dialog::backdrop { background: #422b3660; }
 .editor-tools-side .selection-tools { border-inline-end: 1px solid var(--line); padding-inline-end: 6px; }
 .full-editor .canvas-frame { min-height: 72vh; }
 .full-editor .canvas-empty { align-content: start; padding-top: clamp(85px, 18vh, 205px); }
-.piece.photo { cursor: zoom-in; }
-.is-editing .piece.photo:active { cursor: grabbing; }
+.piece.photo, .piece.carousel { cursor: zoom-in; }
+.is-editing .piece.photo:active, .is-editing .piece.carousel:active { cursor: grabbing; }
 .piece.viewing { opacity: 0; }
 
 dialog.photo-viewer {
@@ -459,3 +460,29 @@ dialog.photo-viewer {
 .note-placement-controls button { min-height: 35px; padding: 5px 8px; font-size: 12px; }
 
 .album-library .workspace-actions, .notes-heading > button { position: relative; z-index: 3; }
+
+.tool-carousel svg { color: #8a6092; }
+.piece.carousel { box-shadow: 4px 4px 0 #f2dce7, 8px 8px 0 #fff9f6, 0 8px 14px #634f4945; }
+.piece.carousel .photograph, .carousel-viewer .viewer-destination { position: relative; }
+.carousel-count {
+  position: absolute; inset-block-end: 8px; inset-inline-end: 8px;
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px;
+  border-radius: 6px; background: #36232dc4; color: #fffaf6; font-size: 16px; font-weight: 650;
+}
+.carousel-viewer .viewer-picture { cursor: default; touch-action: pan-y; }
+.carousel-nav {
+  position: absolute; top: 50%; transform: translateY(-50%); pointer-events: auto;
+  display: grid; place-items: center; width: 42px; height: 42px; padding: 0;
+  border: 1px solid #fff6; border-radius: 50%; color: #fffaf6; background: #32242cbb;
+}
+.carousel-previous { inset-inline-start: 8px; }
+.carousel-next { inset-inline-end: 8px; }
+.carousel-nav:hover { background: #32242ced; }
+.viewer-actions .carousel-position {
+  min-width: 52px; padding: 7px 9px; border-radius: 20px;
+  background: #fff2; text-align: center; font: 600 13px/1 var(--sans);
+}
+.viewer-closing .carousel-nav { opacity: 0; pointer-events: none; }
+@media (max-width: 520px) {
+  .carousel-nav { width: 36px; height: 36px; }
+}

@@ -25,7 +25,8 @@ grant execute on function scrapbook_private.can_edit() to authenticated;
 create table public.scrapbook_settings (
   id smallint primary key default 1 check (id = 1),
   title text not null,
-  people text[] not null default '{}'
+  people text[] not null default '{}',
+  icon_path text check (icon_path ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}\.png$')
 );
 create table public.albums (
   id uuid primary key,
@@ -48,11 +49,15 @@ create table public.items (
   created_at timestamptz not null default now(),
   data jsonb not null check (
     jsonb_typeof(data) = 'object'
-    and data ? 'kind' and data ->> 'kind' in ('photo', 'note', 'text', 'sticker', 'drawing', 'video')
+    and data ? 'kind' and data ->> 'kind' in ('photo', 'note', 'text', 'sticker', 'drawing', 'video', 'carousel')
     and case when data ->> 'kind' = 'drawing' then
       data ?& array['points', 'color', 'lineWidth', 'x', 'y', 'w', 'h', 'z'] and jsonb_typeof(data -> 'points') = 'array'
     when data ->> 'kind' = 'video' then
       data ? 'videoPath' and jsonb_typeof(data -> 'videoPath') = 'string'
+    when data ->> 'kind' = 'carousel' then
+      case when jsonb_typeof(data -> 'slides') = 'array' then
+        jsonb_array_length(data -> 'slides') between 2 and 60
+      else false end
     else true end
     and octet_length(data::text) <= 12000
   )
@@ -66,10 +71,13 @@ alter table public.items enable row level security;
 
 revoke all on public.scrapbook_settings, public.albums, public.pages, public.items from public, anon, authenticated;
 grant select on public.scrapbook_settings to authenticated;
+grant update (icon_path) on public.scrapbook_settings to authenticated;
 grant select, insert, update on public.albums, public.pages to authenticated;
 grant select, insert, update, delete on public.items to authenticated;
 
 create policy read_scrapbook_settings on public.scrapbook_settings for select to authenticated using ((select scrapbook_private.can_edit()));
+create policy change_app_icon on public.scrapbook_settings for update to authenticated
+using ((select scrapbook_private.can_edit())) with check ((select scrapbook_private.can_edit()));
 create policy edit_albums on public.albums for all to authenticated using ((select scrapbook_private.can_edit())) with check ((select scrapbook_private.can_edit()));
 create policy edit_pages on public.pages for all to authenticated using ((select scrapbook_private.can_edit())) with check ((select scrapbook_private.can_edit()));
 create policy edit_items on public.items for all to authenticated using ((select scrapbook_private.can_edit())) with check ((select scrapbook_private.can_edit()));
@@ -164,3 +172,14 @@ with check (bucket_id = 'videos' and (select scrapbook_private.can_edit()) and
   name ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}\.(mp4|mov|webm)$' and (storage.foldername(name))[1] = (select auth.uid())::text);
 create policy delete_scrapbook_videos on storage.objects for delete to authenticated
 using (bucket_id = 'videos' and (select scrapbook_private.can_edit()));
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('app-icons', 'app-icons', false, 500000, array['image/png']);
+
+create policy read_scrapbook_icons on storage.objects for select to authenticated
+using (bucket_id = 'app-icons' and (select scrapbook_private.can_edit()));
+create policy upload_scrapbook_icons on storage.objects for insert to authenticated
+with check (bucket_id = 'app-icons' and (select scrapbook_private.can_edit()) and
+  name ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}\.png$' and (storage.foldername(name))[1] = (select auth.uid())::text);
+create policy delete_scrapbook_icons on storage.objects for delete to authenticated
+using (bucket_id = 'app-icons' and (select scrapbook_private.can_edit()));

@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ArrowDownToLine, ArrowRight, ArrowUpToLine, BookHeart, Check, ChevronDown, ChevronLeft,
-  ChevronRight, Cloud, CloudOff, ImagePlus, Layers2, LockKeyhole, LogOut, MapPin,
+  ChevronRight, Cloud, CloudOff, ImagePlus, Images, Layers2, LockKeyhole, LogOut, MapPin,
   NotebookPen, Pencil, PencilLine, Plus, Sparkles, StickyNote, Trash2, Type, Video,
 } from 'lucide-react'
-import Canvas from './Canvas'
+import Canvas, { useMediaSource } from './Canvas'
 import { photoFrame } from './photoEdits'
 import PhotoViewer from './PhotoViewer'
 import Library, { NoteForm } from './Library'
@@ -12,13 +12,14 @@ import ImportDialog from './ImportDialog'
 import { DrawingTools } from './Drawing'
 import { inks, makeDrawing } from './drawing'
 import { AlbumForm, Dialog, ItemForm, Login, PageForm, StickerPicker } from './Dialogs'
-import { clamp, demoTitle, itemNames, newItem, themes, width } from './model'
-import { prepareImage, removePhoto, removeVideo, savePhoto, saveVideo, supabase } from './storage'
+import { clamp, demoTitle, itemNames, maxCarouselPhotos, newItem, themes, width } from './model'
+import { prepareImage, privateIcon, removeAppIcon, removePhoto, removePhotos, removeVideo, saveAppIcon, savePhoto, saveVideo, supabase } from './storage'
 import { prepareVideoUpload, previewVideo, videoAccept, videoCompressionThreshold, videoFormat, VideoSizeError } from './video'
 import { useScrapbook } from './useScrapbook'
 
 const tools = [
   { kind: 'photo', label: 'תמונה', icon: ImagePlus },
+  { kind: 'carousel', label: 'קרוסלה', icon: Images },
   { kind: 'video', label: 'סרטון', icon: Video },
   { kind: 'text', label: 'טקסט', icon: Type },
   { kind: 'note', label: 'פתקית', icon: StickyNote },
@@ -26,12 +27,12 @@ const tools = [
   { kind: 'drawing', label: 'ציור', icon: PencilLine },
 ]
 
-function Header({ title, view, go, user, people }) {
+function Header({ title, view, go, user, people, icon, savingIcon, chooseIcon }) {
   const [account, setAccount] = useState(false)
   return <header className={`site-header ${view === 'editor' ? 'inside-album' : ''}`}>
     <div className="header-content">
       <button className="brand" onClick={go}>
-        <span className="brand-mark"><BookHeart size={23} strokeWidth={1.65} /></span>
+        <span className="brand-mark">{icon ? <img src={icon} alt="" /> : <BookHeart size={23} strokeWidth={1.65} />}</span>
         <span>{title}</span>
       </button>
       {view !== 'editor' && <nav className="main-nav" aria-label="ניווט ראשי">
@@ -45,6 +46,7 @@ function Header({ title, view, go, user, people }) {
         </button>
         {account && <div className="account-menu">
           <div><LockKeyhole size={15} /> {user ? 'אלבום משותף פרטי' : 'תצוגת הדגמה מקומית'}</div>
+          <button disabled={savingIcon} onClick={() => { chooseIcon(); setAccount(false) }}><ImagePlus size={15} /> תמונת האפליקציה</button>
           {user && <button onClick={() => supabase.auth.signOut()}><LogOut size={15} /> יציאה מהחשבון</button>}
         </div>}
       </div>
@@ -85,6 +87,8 @@ function Scrapbook({ user }) {
   const [pendingNote, setPendingNote] = useState(null)
   const [uploading, setUploading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(null)
+  const [carouselProgress, setCarouselProgress] = useState(null)
+  const [savingIcon, setSavingIcon] = useState(false)
   const [compressing, setCompressing] = useState(false)
   const [drawing, setDrawing] = useState(false)
   const [editing, setEditing] = useState(false)
@@ -92,9 +96,12 @@ function Scrapbook({ user }) {
   const [brush, setBrush] = useState({ tool: 'pen', color: inks[0].value, lineWidth: 6, penOnly: false })
   const [drawnHere, setDrawnHere] = useState([])
   const fileInput = useRef(null)
+  const iconInput = useRef(null)
+  const fileIntent = useRef('photo')
   const paper = useRef(null)
   const toolArea = useRef(null)
   const { records, status, saving } = book
+  const icon = useMediaSource(records.iconPath, privateIcon, 540000)?.url
   const album = records.albums.find(entry => entry.id === albumId) ?? records.albums[0]
   const pages = records.pages.filter(entry => entry.album_id === album?.id).sort((a, b) => a.position - b.position)
   const page = pages.find(entry => entry.id === pageId) ?? pages[0]
@@ -107,6 +114,16 @@ function Scrapbook({ user }) {
   const people = records.people ?? (import.meta.env.VITE_DEMO_PRIVATE_TITLE ? ['שירה', 'כפיר'] : ['אור', 'גל'])
 
   useEffect(() => { document.title = title }, [title])
+  useEffect(() => {
+    if (!icon) return
+    const link = document.createElement('link')
+    link.rel = 'apple-touch-icon'
+    link.type = 'image/png'
+    link.sizes.add('180x180')
+    link.href = icon
+    document.head.append(link)
+    return () => link.remove()
+  }, [icon])
   const close = () => setModal(null)
   const doChange = promise => promise.catch(() => {})
   const viewerId = user?.id ?? 'local'
@@ -184,7 +201,7 @@ function Scrapbook({ user }) {
       return
     }
     setDrawing(false)
-    if (kind === 'photo' || kind === 'video') setModal({ type: 'upload', kind })
+    if (['photo', 'video', 'carousel'].includes(kind)) setModal({ type: 'upload', kind })
     if (kind === 'sticker') setModal({ type: 'stickers' })
     if (kind === 'note' || kind === 'text') {
       setModal({ type: 'item', item: makeItem(kind), isNew: true })
@@ -217,9 +234,44 @@ function Scrapbook({ user }) {
     close()
     try {
       await book.remove('items', item.id)
-      await Promise.all([removePhoto(item.data.path), removeVideo(item.data.videoPath)])
+      const paths = item.data.kind === 'carousel' ? item.data.slides.map(slide => slide.path) : [item.data.path]
+      await Promise.all([removePhotos(paths), removeVideo(item.data.videoPath)])
     } catch {
       notify('המחיקה לא הושלמה.')
+    }
+  }
+  async function uploadCarousel(files) {
+    if (!editing || !page || !files.length || uploading) return
+    close()
+    if (files.length < 2 || files.length > maxCarouselPhotos) {
+      notify(`בחרו בין 2 ל־${maxCarouselPhotos} תמונות לקרוסלה.`)
+      return
+    }
+    clearTimeout(toastTimer.current)
+    setToast('')
+    setUploading(true)
+    const slides = []
+    let item
+    try {
+      setCarouselProgress({ done: 0, total: files.length })
+      for (const file of files) {
+        const { image, aspect } = await prepareImage(file)
+        const path = await savePhoto(image, user)
+        slides.push({ path, aspect })
+        setCarouselProgress({ done: slides.length, total: files.length })
+      }
+      item = makeItem('carousel', { slides, ...photoFrame(slides[0].aspect) })
+      await book.insert('items', item)
+      setSelected(item.id)
+      notify('הקרוסלה נוספה לעמוד')
+    } catch (error) {
+      if (!item || /^[0-9A-Z]{5}$/.test(error?.code)) {
+        await removePhotos(slides.map(slide => slide.path)).catch(() => {})
+      }
+      notify('הקרוסלה לא נשמרה. אפשר לנסות שוב עם תמונות נתמכות.')
+    } finally {
+      setCarouselProgress(null)
+      setUploading(false)
     }
   }
   async function upload(files) {
@@ -298,12 +350,28 @@ function Scrapbook({ user }) {
     if (origin) setViewer({ item, origin })
   }
   function pickFiles(kind) {
+    fileIntent.current = kind
     fileInput.current.accept = kind === 'video' ? videoAccept : 'image/*'
     close()
     fileInput.current.click()
   }
 
-  const uploadStatus = compressing
+  async function uploadIcon(file) {
+    if (!file || savingIcon) return
+    setSavingIcon(true)
+    try {
+      const path = await saveAppIcon(file, user)
+      await book.setAppIcon(path)
+      notify('תמונת האפליקציה עודכנה')
+      await removeAppIcon(records.iconPath).catch(() => {})
+    } catch {
+      notify('תמונת האפליקציה לא עודכנה. נסו לבחור תמונת JPG או PNG.')
+    } finally {
+      setSavingIcon(false)
+    }
+  }
+
+  const uploadStatus = carouselProgress ? `מעלים קרוסלה… ${carouselProgress.done} מתוך ${carouselProgress.total}` : compressing
     ? `מכווצים סרטון…${uploadProgress == null ? '' : ` ${uploadProgress}%`}`
     : uploadProgress == null ? 'מעלים קבצים…' : `מעלים סרטון… ${uploadProgress}%`
 
@@ -312,7 +380,13 @@ function Scrapbook({ user }) {
   if (status === 'error') return <div className="app-state"><CloudOff size={32} /><p>לא הצלחנו לפתוח את האלבום.</p><button className="secondary" onClick={book.refresh}>ניסיון נוסף</button>{user && <button className="text-action" onClick={() => supabase.auth.signOut()}>יציאה</button>}</div>
 
   return <>
-    <Header title={title} view={album ? view : 'albums'} go={goHome} user={user} people={people} />
+    <Header title={title} view={album ? view : 'albums'} go={goHome} user={user} people={people}
+      icon={icon} savingIcon={savingIcon} chooseIcon={() => iconInput.current.click()} />
+    <input ref={iconInput} type="file" hidden accept="image/*" onChange={event => {
+      const file = event.currentTarget.files[0]
+      event.currentTarget.value = ''
+      uploadIcon(file)
+    }} />
     {view === 'albums' || !album
       ? <Library records={records} viewerId={viewerId} openAlbum={chooseAlbum} create={() => setModal({ type: 'album' })}
           importByPlace={() => setModal({ type: 'import' })} openNote={note => setModal({ type: 'shared-note', note })}
@@ -338,7 +412,7 @@ function Scrapbook({ user }) {
           {editing && <div className="editor-controls" ref={toolArea}>
             <div className="editor-tools-row">
               <div className="toolbar" aria-label="הוספת פריטים">
-                {tools.map(({ kind, label, icon: Icon }) => <button key={kind} disabled={(kind === 'photo' || kind === 'video') && uploading}
+                {tools.map(({ kind, label, icon: Icon }) => <button key={kind} disabled={['photo', 'video', 'carousel'].includes(kind) && uploading}
                   onClick={() => action(kind)} aria-pressed={kind === 'drawing' ? drawing : undefined} className={`tool-button tool-${kind}`}><Icon size={17} strokeWidth={1.75} /> {label}</button>)}
               </div>
               <div className="editor-tools-side">
@@ -367,8 +441,11 @@ function Scrapbook({ user }) {
       onEdit={editing ? item => { setViewer(null); edit(item) } : undefined} />}
     <input ref={fileInput} type="file" hidden accept="image/*" multiple onChange={event => {
       const files = [...event.currentTarget.files]
+      const kind = fileIntent.current
       event.currentTarget.value = ''
-      upload(files)
+      fileIntent.current = 'photo'
+      if (kind === 'carousel') uploadCarousel(files)
+      else upload(files)
     }} />
     {modal?.type === 'album' && <Dialog title={modal.album ? 'עריכת אלבום' : 'אלבום חדש'} onClose={close}><AlbumForm album={modal.album} onSave={saveAlbum} /></Dialog>}
     {modal?.type === 'shared-note' && <Dialog title={modal.note ? 'עריכת פתק' : 'פתק חדש'} onClose={close}>
@@ -380,7 +457,12 @@ function Scrapbook({ user }) {
     </Dialog>}
     {modal?.type === 'page' && <Dialog title={modal.page ? 'עריכת עמוד' : 'עמוד חדש'} onClose={close}><PageForm page={modal.page} onSave={savePage} /></Dialog>}
     {modal?.type === 'stickers' && <Dialog title="מה נדביק בעמוד?" onClose={close}><StickerPicker onPick={text => { addItem('sticker', { text }); close() }} /></Dialog>}
-    {modal?.type === 'upload' && <Dialog title={modal.kind === 'video' ? 'הוספת סרטונים' : 'הוספת תמונות'} onClose={close}>
+    {modal?.type === 'upload' && modal.kind === 'carousel' && <Dialog title="הוספת קרוסלה" onClose={close}>
+      <button className="upload-area" onClick={() => pickFiles('carousel')}><Images size={32} strokeWidth={1.5} />
+        <strong>בחירת תמונות לקרוסלה</strong><span>בחרו 2–{maxCarouselPhotos} תמונות יחד</span>
+      </button>
+    </Dialog>}
+    {modal?.type === 'upload' && modal.kind !== 'carousel' && <Dialog title={modal.kind === 'video' ? 'הוספת סרטונים' : 'הוספת תמונות'} onClose={close}>
       {modal.kind === 'video'
         ? <button className="upload-area" onClick={() => pickFiles('video')}><Video size={32} strokeWidth={1.5} /><strong>בחירת סרטונים מהמכשיר</strong><span dir="rtl">MP4, MOV או WebM, עד 50 מ״ב אחרי כיווץ</span></button>
         : <>

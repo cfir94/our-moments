@@ -11,7 +11,8 @@ export const themes = [
 ]
 
 export const stickers = ['♡', '✦', '✿', '☀', '✧', '❀', '♥', '☾', '🦋', '📍', '🍋', '🌊', '☕', '🥐', '💌', '✨', '🌷', '🎞️']
-export const itemNames = { photo: 'תמונה', video: 'סרטון', note: 'פתק', text: 'טקסט', sticker: 'סטיקר' }
+export const maxCarouselPhotos = 60
+export const itemNames = { photo: 'תמונה', carousel: 'קרוסלה', video: 'סרטון', note: 'פתק', text: 'טקסט', sticker: 'סטיקר' }
 export const demoTitle = import.meta.env.VITE_DEMO_PRIVATE_TITLE || 'האלבום שלנו'
 export const demoAlbum = 'd6911397-511a-468b-bb67-677882b39743'
 export const demoPage = 'b2512b4c-2e77-4c81-b690-e528ea876bfe'
@@ -78,6 +79,7 @@ export function clamp(value, min, max) {
 export function newItem(kind, pageId, items, extra = {}) {
   const box = {
     photo: { w: 276, h: 246, rotation: -4, label: '' },
+    carousel: { w: 276, h: 246, rotation: -3, label: '' },
     video: { w: 340, h: 237, rotation: -3, label: '' },
     note: { w: 228, h: 193, rotation: 4, text: 'רגע קטן לזכור', color: '#f6e4a8', tape: true },
     text: { w: 258, h: 86, rotation: 0, text: 'סיפור קטן שלנו', color: '#8c4c65', font: 'hand', size: 43 },

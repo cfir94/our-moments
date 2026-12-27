@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react'
-import { Image, Play, Plus } from 'lucide-react'
+import { Image, Images, Play, Plus } from 'lucide-react'
 import { clamp, height, itemNames, photoSrc, width } from './model'
 import { localPhoto, privatePhoto, supabase } from './storage'
 import { imageStyle } from './photoEdits'
@@ -44,11 +44,14 @@ export function usePhoto(data) {
   return data?.asset ? photoSrc(data.asset) : source?.url
 }
 
+const mediaKinds = ['photo', 'video', 'carousel']
+
 export function Photo({ data, sourceOverride }) {
-  const localSource = usePhoto(sourceOverride ? null : data)
+  const image = data.kind === 'carousel' ? data.slides[0] : data
+  const localSource = usePhoto(sourceOverride ? null : image)
   const source = sourceOverride || localSource
   const filterId = useId()
-  const { edit, usesRgb, style } = imageStyle(data.edits, filterId)
+  const { edit, usesRgb, style } = imageStyle(image?.edits, filterId)
   if (!source) return <div className="photo-placeholder"><Image size={25} /></div>
   const objectFit = data.kind === 'video' || edit.zoom > 100 ? 'cover' : 'contain'
   return <div className="photo-render">
@@ -91,7 +94,7 @@ function pinchGeometry(data, start, next, paperHeight) {
 
 function Piece({ item, stack, selected, draft, onPointerDown, onEdit, onActivate, onKeyDown, viewing, editing }) {
   const data = { ...item.data, ...draft }
-  const isMedia = data.kind === 'photo' || data.kind === 'video'
+  const isMedia = mediaKinds.includes(data.kind)
   const duration = formatDuration(data.duration)
   const style = {
     left: data.x, top: data.y, width: data.w, height: data.h, zIndex: stack,
@@ -117,6 +120,7 @@ function Piece({ item, stack, selected, draft, onPointerDown, onEdit, onActivate
       {isMedia ? <>
         <div className="photograph">
           <Photo data={data} />
+          {data.kind === 'carousel' && <span className="carousel-count" title={`${data.slides.length} תמונות`}><Images size={20} /> {data.slides.length}</span>}
           {data.kind === 'video' && <><span className="video-play" aria-hidden="true"><Play size={29} fill="currentColor" /></span>
             {duration && <span className="video-duration" dir="ltr">{duration}</span>}</>}
         </div>
@@ -176,7 +180,7 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
     if (!editing || event.button !== 0) return
     const active = gesture.current
     if (active) {
-      if (active.item.data.kind !== 'photo' || active.type !== 'touch' || event.pointerType !== 'touch' || active.pointers.size !== 1) return
+      if (!['photo', 'carousel'].includes(active.item.data.kind) || active.type !== 'touch' || event.pointerType !== 'touch' || active.pointers.size !== 1) return
       event.stopPropagation()
       active.capture.setPointerCapture(event.pointerId)
       active.pointers.set(event.pointerId, point(event))
@@ -247,14 +251,14 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
       return
     }
     if (editing) onSelect(item.id)
-    if (item.data.kind === 'photo' || item.data.kind === 'video') onView(item, element.querySelector('.photograph'))
+    if (mediaKinds.includes(item.data.kind)) onView(item, element.querySelector('.photograph'))
   }
 
   function keyDown(event, item) {
     const steps = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
     if (event.key === 'Enter') {
       event.preventDefault()
-      if (item.data.kind === 'photo' || item.data.kind === 'video') activate(item, event.currentTarget)
+      if (mediaKinds.includes(item.data.kind)) activate(item, event.currentTarget)
       else if (editing) onEdit(item)
     } else if (event.key === ' ') {
       event.preventDefault()

@@ -92,6 +92,11 @@ export function useScrapbook(user, notify) {
       supabase.from('shared_notes').insert({ id, body, color, x_position, y_position }))
   }
 
+  function setAppIcon(path) {
+    return change({ ...current.current, iconPath: path }, () =>
+      supabase.from('scrapbook_settings').update({ icon_path: path }).eq('id', 1).select('id').single())
+  }
+
   function insertMany(table, rows) {
     const data = current.current
     return change({ ...data, [table]: [...data[table], ...rows] }, () => supabase.from(table).insert(rows))
@@ -136,5 +141,5 @@ export function useScrapbook(user, notify) {
     )
   }
 
-  return { records, status, saving, refresh, createAlbum, addSharedNote, insert, insertMany, update, remove, removeDrawings, updateItem }
+  return { records, status, saving, refresh, createAlbum, addSharedNote, setAppIcon, insert, insertMany, update, remove, removeDrawings, updateItem }
 }
