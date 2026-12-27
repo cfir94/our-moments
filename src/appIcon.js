@@ -31,7 +31,7 @@ function trimBars(image, bounds, axis, matches, minimum) {
   }
 }
 
-export async function prepareAppIcon(file, saved = false) {
+export async function prepareAppIcon(file, { saved = false, size = iconSize } = {}) {
   const bitmap = await createImageBitmap(file)
   try {
     const sample = document.createElement('canvas')
@@ -48,7 +48,8 @@ export async function prepareAppIcon(file, saved = false) {
     }
     trimBars(pixels, bounds, 'x', isBlackBar, 2)
     trimBars(pixels, bounds, 'y', isBlackBar, 2)
-    if (saved && bounds.x === 0 && bounds.y === 0 && bounds.xEnd === sample.width && bounds.yEnd === sample.height) return file
+    if (saved && bitmap.width === size && bitmap.height === size &&
+      bounds.x === 0 && bounds.y === 0 && bounds.xEnd === sample.width && bounds.yEnd === sample.height) return file
 
     const scaleX = bitmap.width / sample.width
     const scaleY = bitmap.height / sample.height
@@ -58,14 +59,28 @@ export async function prepareAppIcon(file, saved = false) {
     const x = bounds.x * scaleX + (cropWidth - side) / 2
     const y = bounds.y * scaleY + (cropHeight - side) / 2
     const canvas = document.createElement('canvas')
-    canvas.width = canvas.height = iconSize
+    canvas.width = canvas.height = size
     const output = canvas.getContext('2d')
     output.fillStyle = background
-    output.fillRect(0, 0, iconSize, iconSize)
-    output.drawImage(bitmap, x, y, side, side, 0, 0, iconSize, iconSize)
+    output.fillRect(0, 0, size, size)
+    output.drawImage(bitmap, x, y, side, side, 0, 0, size, size)
     const icon = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
     if (!icon) throw new Error('לא הצלחנו להכין אייקון מהתמונה.')
     return icon
+  } finally {
+    bitmap.close()
+  }
+}
+
+export async function resizeAppIcon(file, sizes) {
+  const bitmap = await createImageBitmap(file)
+  try {
+    return await Promise.all(sizes.map(size => {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = size
+      canvas.getContext('2d').drawImage(bitmap, 0, 0, size, size)
+      return new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
+    }))
   } finally {
     bitmap.close()
   }

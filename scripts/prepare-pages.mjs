@@ -8,4 +8,6 @@ for (const folder of ['site-assets', 'photos']) {
   await rm(destination, { recursive: true, force: true })
   await cp(new URL(folder, build), destination, { recursive: true })
 }
-await copyFile(new URL('index.html', build), new URL('index.html', root))
+for (const file of ['index.html', 'app.webmanifest', 'app-worker.js']) {
+  await copyFile(new URL(file, build), new URL(file, root))
+}

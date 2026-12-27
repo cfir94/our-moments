@@ -5,7 +5,6 @@ import {
   NotebookPen, Pencil, PencilLine, Plus, Sparkles, StickyNote, Trash2, Type, Video,
 } from 'lucide-react'
 import Canvas, { useMediaSource } from './Canvas'
-import { prepareAppIcon } from './appIcon'
 import { photoFrame } from './photoEdits'
 import PhotoViewer from './PhotoViewer'
 import Library, { NoteForm } from './Library'
@@ -17,6 +16,7 @@ import { clamp, demoTitle, itemNames, maxCarouselPhotos, newItem, themes, width 
 import { prepareImage, privateIcon, removeAppIcon, removePhoto, removePhotos, removeVideo, saveAppIcon, savePhoto, saveVideo, supabase } from './storage'
 import { prepareVideoUpload, previewVideo, videoAccept, videoCompressionThreshold, videoFormat, VideoSizeError } from './video'
 import { useScrapbook } from './useScrapbook'
+import { clearInstallIcons, useInstallIcon } from './useInstallIcon'
 
 const tools = [
   { kind: 'photo', label: 'תמונה', icon: ImagePlus },
@@ -30,35 +30,10 @@ const tools = [
 
 function Header({ title, view, go, user, people, icon, savingIcon, chooseIcon }) {
   const [account, setAccount] = useState(false)
-  const [thumbnail, setThumbnail] = useState(null)
-  useEffect(() => {
-    if (!icon) return
-    const request = new AbortController()
-    let croppedUrl
-    async function loadThumbnail() {
-      try {
-        const response = await fetch(icon, { signal: request.signal })
-        if (!response.ok) throw new Error('Icon unavailable')
-        const original = await response.blob()
-        const cropped = await prepareAppIcon(original, true)
-        if (request.signal.aborted) return
-        if (cropped !== original) croppedUrl = URL.createObjectURL(cropped)
-        setThumbnail({ icon, url: croppedUrl ?? icon })
-      } catch {
-        if (!request.signal.aborted) setThumbnail({ icon, url: icon })
-      }
-    }
-    loadThumbnail()
-    return () => {
-      request.abort()
-      if (croppedUrl) URL.revokeObjectURL(croppedUrl)
-    }
-  }, [icon])
-  const thumbnailUrl = thumbnail?.icon === icon ? thumbnail?.url : null
   return <header className={`site-header ${view === 'editor' ? 'inside-album' : ''}`}>
     <div className="header-content">
       <button className="brand" onClick={go}>
-        <span className="brand-mark">{thumbnailUrl ? <img src={thumbnailUrl} alt="" /> : <BookHeart size={23} strokeWidth={1.65} />}</span>
+        <span className="brand-mark">{icon ? <img src={icon} alt="" /> : <BookHeart size={23} strokeWidth={1.65} />}</span>
         <span>{title}</span>
       </button>
       {view !== 'editor' && <nav className="main-nav" aria-label="ניווט ראשי">
@@ -127,7 +102,8 @@ function Scrapbook({ user }) {
   const paper = useRef(null)
   const toolArea = useRef(null)
   const { records, status, saving } = book
-  const icon = useMediaSource(records.iconPath, privateIcon, 540000)?.url
+  const iconSource = useMediaSource(records.iconPath, privateIcon, 540000)?.url
+  const icon = useInstallIcon(iconSource)
   const album = records.albums.find(entry => entry.id === albumId) ?? records.albums[0]
   const pages = records.pages.filter(entry => entry.album_id === album?.id).sort((a, b) => a.position - b.position)
   const page = pages.find(entry => entry.id === pageId) ?? pages[0]
@@ -140,16 +116,6 @@ function Scrapbook({ user }) {
   const people = records.people ?? (import.meta.env.VITE_DEMO_PRIVATE_TITLE ? ['שירה', 'כפיר'] : ['אור', 'גל'])
 
   useEffect(() => { document.title = title }, [title])
-  useEffect(() => {
-    if (!icon) return
-    const link = document.createElement('link')
-    link.rel = 'apple-touch-icon'
-    link.type = 'image/png'
-    link.sizes.add('180x180')
-    link.href = icon
-    document.head.append(link)
-    return () => link.remove()
-  }, [icon])
   const close = () => setModal(null)
   const doChange = promise => promise.catch(() => {})
   const viewerId = user?.id ?? 'local'
@@ -514,6 +480,9 @@ export default function App() {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, current) => setSession(current))
     return () => subscription.unsubscribe()
   }, [])
+  useEffect(() => {
+    if (supabase && session === null) clearInstallIcons()
+  }, [session])
   if (session === undefined) return <div className="app-state"><BookHeart size={34} /><p>פותחים את האלבום…</p></div>
   if (supabase && !session) return <Login />
   return <Scrapbook key={session?.user.id ?? 'local'} user={session?.user} />
