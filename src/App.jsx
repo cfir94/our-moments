@@ -21,6 +21,7 @@ import {
 } from './storage'
 import { prepareVideoUpload, previewVideo, videoAccept, videoCompressionThreshold, videoFormat, VideoSizeError } from './video'
 import { useScrapbook } from './useScrapbook'
+import { useAlbumViewControls } from './useAlbumViewControls'
 import { clearInstallIcons, useInstallIcon } from './useInstallIcon'
 
 const tools = [
@@ -109,6 +110,8 @@ function Scrapbook({ user }) {
   const toolArea = useRef(null)
   const fadeMusic = useRef(null)
   const leavingAlbum = useRef(false)
+  const viewPencilButton = useRef(null)
+  const finishEditButton = useRef(null)
   const { records, status, saving } = book
   const iconSource = useMediaSource(records.iconPath, privateIcon, 540000)?.url
   const icon = useInstallIcon(iconSource)
@@ -123,6 +126,8 @@ function Scrapbook({ user }) {
   const theme = themes.find(option => option.id === album?.theme) ?? themes[0]
   const title = records.title ?? demoTitle
   const people = records.people ?? (import.meta.env.VITE_DEMO_PRIVATE_TITLE ? ['שירה', 'כפיר'] : ['אור', 'גל'])
+  const viewingAlbum = view === 'editor' && !!album && !editing
+  const { position: editPencil, handlers: viewHandlers } = useAlbumViewControls(viewingAlbum && !viewer && !modal, page?.id)
 
   useEffect(() => { document.title = title }, [title])
   const close = () => setModal(null)
@@ -151,10 +156,14 @@ function Scrapbook({ user }) {
     setView('editor')
     window.scrollTo(0, 0)
   }
-  function toggleEditing() {
+  function toggleEditing(event) {
     setEditing(value => !value)
     setDrawing(false)
     setSelected(null)
+    if (event.detail === 0) {
+      const button = editing ? viewPencilButton : finishEditButton
+      requestAnimationFrame(() => button.current?.focus({ preventScroll: true }))
+    }
   }
   function choosePage(id) {
     setDrawing(false)
@@ -449,8 +458,8 @@ function Scrapbook({ user }) {
   if (status === 'error') return <div className="app-state"><CloudOff size={32} /><p>לא הצלחנו לפתוח את האלבום.</p><button className="secondary" onClick={book.refresh}>ניסיון נוסף</button>{user && <button className="text-action" onClick={() => supabase.auth.signOut()}>יציאה</button>}</div>
 
   return <>
-    <Header title={title} view={album ? view : 'albums'} go={goHome} user={user} people={people}
-      icon={icon} savingIcon={savingIcon} chooseIcon={() => iconInput.current.click()} />
+    {!viewingAlbum && <Header title={title} view={album ? view : 'albums'} go={goHome} user={user} people={people}
+      icon={icon} savingIcon={savingIcon} chooseIcon={() => iconInput.current.click()} />}
     <input ref={iconInput} type="file" hidden accept="image/*" onChange={event => {
       const file = event.currentTarget.files[0]
       event.currentTarget.value = ''
@@ -463,12 +472,13 @@ function Scrapbook({ user }) {
           deleteNote={note => setModal({ type: 'remove-shared-note', note })}
           moveNote={(note, position) => doChange(book.update('shared_notes', note.id, position))}
           pending={pendingNote} placeNote={placeNote} cancelPlacement={cancelNotePlacement} />
-      : <main className="album-workspace">
-        <div className="album-heading">
+      : <main className={`album-workspace${viewingAlbum ? ' is-viewing-album' : ''}${editPencil ? ' show-view-controls' : ''}`}
+        aria-label={album.title} style={{ '--paper': theme.paper, '--paper-dot': theme.ink }} {...viewHandlers}>
+        <div className={`album-heading${viewingAlbum ? ' album-view-actions' : ''}`} data-view-controls={viewingAlbum ? '' : undefined}>
           <div className="album-heading-text">
             <button className="heading-kicker back-link" onClick={goHome}><ArrowRight size={15} /> כל האלבומים</button>
-            <h1>{album.title}</h1>
-            {album.description && <p>{album.description}</p>}
+            {editing && <h1>{album.title}</h1>}
+            {editing && album.description && <p>{album.description}</p>}
             <AlbumMusic album={album} editing={editing} onExit={fadeMusic} manage={() => setModal({ type: 'music', albumId: album.id })} />
             {editing && <button className="secondary album-cover-settings" onClick={() => setModal({ type: 'cover' })}>
               <ImagePlus size={16} /> תמונת נושא
@@ -477,12 +487,13 @@ function Scrapbook({ user }) {
           <div className="album-heading-actions">
             {page && <PageNavigation pages={pages} page={page} pageIndex={pageIndex} choosePage={choosePage} setModal={setModal} editing={editing} />}
             {editing && <button className="icon-button album-details" onClick={() => setModal({ type: 'album', album })} title="שם, תיאור וצבע האלבום" aria-label="עריכת פרטי אלבום"><BookHeart size={19} /></button>}
-            <button className={editing ? 'primary edit-mode-button' : 'secondary edit-mode-button'} onClick={toggleEditing}>
-              {editing ? <><Check size={16} /> סיום עריכה</> : <><Pencil size={16} /> עריכה</>}
-            </button>
+            {editing && <button className="primary edit-mode-button" ref={finishEditButton} onClick={toggleEditing}><Check size={16} /> סיום עריכה</button>}
           </div>
         </div>
-        {page ? <section className="editor full-editor" aria-label="עורך עמוד" style={{ '--paper': theme.paper, '--paper-dot': theme.ink }}>
+        {viewingAlbum && <button type="button" className="album-edit-pencil" aria-label="עריכה" title="עריכה" ref={viewPencilButton} data-view-controls
+          style={editPencil ? { '--pencil-x': `${editPencil.x}px`, '--pencil-y': `${editPencil.y}px` } : undefined}
+          onClick={toggleEditing}><Pencil size={21} strokeWidth={1.8} /></button>}
+        {page ? <section className="editor full-editor" aria-label={editing ? 'עורך עמוד' : page.title}>
           {editing && <div className="editor-controls" ref={toolArea}>
             <div className="editor-tools-row">
               <div className="toolbar" aria-label="הוספת פריטים">
@@ -511,9 +522,9 @@ function Scrapbook({ user }) {
           <Canvas items={items} selected={selected} onSelect={setSelected} pageId={page.id} paperRef={paper} onView={viewPhoto} viewing={viewer?.item.id} editing={editing}
             onChange={(id, patch) => doChange(book.updateItem(id, patch))} onEdit={edit} onUpload={() => action('photo')} onDrop={upload} onMerge={mergePhotos}
             drawing={drawing ? brush : null} onDraw={saveDrawing} onErase={eraseDrawings} />
-        </section> : <div className="empty-library"><NotebookPen size={30} />
-          {editing ? <button className="primary" onClick={() => setModal({ type: 'page' })}>הוספת עמוד</button> : <h2>אין עמודים באלבום עדיין</h2>}
-        </div>}
+        </section> : editing ? <div className="empty-library"><NotebookPen size={30} />
+          <button className="primary" onClick={() => setModal({ type: 'page' })}>הוספת עמוד</button>
+        </div> : <div className="canvas-frame album-view-empty" />}
       </main>}
     {viewer && <PhotoViewer item={viewer.item} origin={viewer.origin} onClose={() => setViewer(null)}
       onEdit={editing ? item => { setViewer(null); edit(item) } : undefined} />}

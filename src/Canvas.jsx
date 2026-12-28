@@ -201,7 +201,7 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
   const [movingDrawing, setMovingDrawing] = useState(null)
   const drawingItems = items.filter(item => item.data.kind === 'drawing')
   const extendsTo = items.reduce((bottom, item) => Math.max(bottom, item.data.y + item.data.h + 36), height)
-  const paperHeight = Math.max(extendsTo, Math.ceil(screenHeight * .72 / scale))
+  const paperHeight = Math.max(extendsTo, Math.ceil(screenHeight * (editing ? .72 : 1) / scale))
 
   useEffect(() => {
     const element = frame.current
@@ -406,10 +406,10 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
         {drawing && <DrawingSurface key={pageId} settings={drawing} drawings={drawingItems} onDraw={onDraw} paperHeight={paperHeight}
           onErase={onErase} onErasePreview={setErased} onMove={onChange} onMovePreview={setMovingDrawing} stack={items.length + 1} />}
       </div>
-      {!items.length && !drawing && <div className="canvas-empty" dir="rtl">
+      {editing && !items.length && !drawing && <div className="canvas-empty" dir="rtl">
         <div className="empty-mark"><Image size={28} strokeWidth={1.5} /></div>
         <h2>עמוד חדש לסיפור שלכם</h2>
-        {editing && <button className="secondary" onClick={onUpload}><Plus size={16} /> הוספת תמונות</button>}
+        <button className="secondary" onClick={onUpload}><Plus size={16} /> הוספת תמונות</button>
       </div>}
     </div>
   )
