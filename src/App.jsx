@@ -491,7 +491,7 @@ function Scrapbook({ user }) {
           </div>
         </div>
         {viewingAlbum && <button type="button" className="album-edit-pencil" aria-label="עריכה" title="עריכה" ref={viewPencilButton} data-view-controls
-          style={editPencil ? { '--pencil-x': `${editPencil.x}px`, '--pencil-y': `${editPencil.y}px` } : undefined}
+          style={editPencil?.kind === 'mouse' ? { '--pencil-x': `${editPencil.x}px`, '--pencil-y': `${editPencil.y}px` } : undefined}
           onClick={toggleEditing}><Pencil size={21} strokeWidth={1.8} /></button>}
         {page ? <section className="editor full-editor" aria-label={editing ? 'עורך עמוד' : page.title}>
           {editing && <div className="editor-controls" ref={toolArea}>

@@ -454,9 +454,10 @@ dialog.photo-viewer {
 .edit-mode-button { min-height: 39px; padding: 7px 11px; font-size: 13px; }
 .album-details { flex: none; }
 .is-viewing-album, .album-view-empty { min-height: 100dvh; }
+.is-viewing-album { --view-controls-bottom: max(13px, env(safe-area-inset-bottom)); }
 .is-viewing-album .canvas-frame { min-height: 100dvh; }
 .album-heading.album-view-actions {
-  position: fixed; z-index: 10; inset-inline-start: 50%; bottom: max(13px, env(safe-area-inset-bottom));
+  position: fixed; z-index: 10; inset-inline-start: 50%; bottom: var(--view-controls-bottom);
   transform: translate(50%, 7px); width: max-content; max-width: calc(100% - 24px); padding: 5px 9px;
   flex-flow: row wrap; justify-content: center; align-items: center; gap: 5px 11px;
   border: 1px solid #eadce1; border-radius: 16px; background: #fffdfafa; box-shadow: 0 5px 22px #58374629;
@@ -470,7 +471,7 @@ dialog.photo-viewer {
 .album-edit-pencil {
   position: fixed; z-index: 11;
   left: clamp(12px, var(--pencil-x, calc(100% - 66px)), calc(100% - 62px));
-  top: clamp(12px, var(--pencil-y, calc(100dvh - 119px)), calc(100dvh - 62px));
+  top: clamp(12px, var(--pencil-y, calc(100dvh - var(--view-controls-bottom) - 154px)), calc(100dvh - 62px));
   display: grid; place-items: center; width: 49px; height: 49px; padding: 0;
   border: 1px solid #edd4df; border-radius: 50%; background: #fff9fc;
   color: var(--accent-dark); box-shadow: 0 4px 15px #64425732;

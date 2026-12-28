@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 
 const controls = '[data-view-controls]'
 const albumPage = '.canvas-frame, .album-view-empty'
+const dockedPencil = { kind: 'docked' }
 
 function blankPage(target) {
   return target.closest(albumPage) && !target.closest('[data-item], button')
@@ -9,6 +10,7 @@ function blankPage(target) {
 
 function pencilPosition(x, y) {
   return {
+    kind: 'mouse',
     x: Math.max(12, Math.min(x + 14, window.innerWidth - 62)),
     y: Math.max(12, Math.min(y < window.innerHeight - 132 ? y + 14 : y - 63, window.innerHeight - 62)),
   }
@@ -41,7 +43,7 @@ export function useAlbumViewControls(enabled, pageId) {
     clearTimeout(timer.current)
     if (event.buttons || event.target.closest(controls) || !event.target.closest(albumPage)) return
     const { clientX: x, clientY: y } = event
-    setPosition(current => current && Math.hypot(x - current.x - 24, y - current.y - 24) < 72
+    setPosition(current => current?.kind === 'mouse' && Math.hypot(x - current.x - 24, y - current.y - 24) < 72
       ? current : pencilPosition(x, y))
     timer.current = setTimeout(() => setPosition(null), 2700)
   }
@@ -52,7 +54,7 @@ export function useAlbumViewControls(enabled, pageId) {
     tap.current = null
     if (!blankPage(event.target) || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 9) return
     clearTimeout(timer.current)
-    setPosition(current => current ? null : pencilPosition(event.clientX, event.clientY))
+    setPosition(current => current ? null : dockedPencil)
   }
 
   return {
