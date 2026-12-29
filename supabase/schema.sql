@@ -143,6 +143,26 @@ $$;
 revoke all on function public.move_album_items(uuid, uuid, uuid[], text) from public, anon, authenticated;
 grant execute on function public.move_album_items(uuid, uuid, uuid[], text) to authenticated;
 
+create function public.move_album_item_at(source_page uuid, target_page uuid, item_id uuid, item_x integer, item_y integer, new_page_title text default null)
+returns void
+language plpgsql security invoker set search_path = ''
+as $$
+begin
+  if item_x is null or item_y is null or item_x not between 0 and 1000 or item_y < 0 then
+    raise exception 'Invalid item position' using errcode = '22023';
+  end if;
+
+  perform public.move_album_items(source_page, target_page, array[item_id], new_page_title);
+  update public.items
+    set data = data || jsonb_build_object('x', item_x, 'y', item_y, 'z',
+      (select coalesce(max((other.data->>'z')::integer), 0) + 1 from public.items as other
+        where other.page_id = target_page and other.id <> item_id))
+    where id = item_id and page_id = target_page;
+end
+$$;
+revoke all on function public.move_album_item_at(uuid, uuid, uuid, integer, integer, text) from public, anon, authenticated;
+grant execute on function public.move_album_item_at(uuid, uuid, uuid, integer, integer, text) to authenticated;
+
 create function public.merge_album_photos(dragged_id uuid, target_id uuid, dragged_data jsonb, target_data jsonb, carousel_data jsonb)
 returns void
 language plpgsql security invoker set search_path = ''

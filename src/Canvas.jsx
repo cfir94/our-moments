@@ -6,6 +6,8 @@ import { imageStyle } from './photoEdits'
 import { DrawingSurface, SavedDrawing } from './Drawing'
 import { formatDuration, queueVideoPreview } from './video'
 import { isBlankFrame } from './videoFrames'
+import PageTransfer from './PageTransfer'
+import { usePageTransfer } from './usePageTransfer'
 
 export function useMediaSource(path, resolvePrivate, renewMs) {
   const [source, setSource] = useState(null)
@@ -187,7 +189,7 @@ function Piece({ item, stack, selected, draft, onPointerDown, onEdit, onActivate
   )
 }
 
-export default function Canvas({ items, selected, onSelect, onChange, onEdit, onUpload, onDrop, pageId, drawing, onDraw, onErase, paperRef, onView, viewing, editing, onMerge }) {
+export default function Canvas({ items, selected, onSelect, onChange, onEdit, onUpload, onDrop, pageId, drawing, onDraw, onErase, paperRef, onView, viewing, editing, onMerge, pages, albumItems, onTransfer }) {
   const frame = useRef(null)
   const gesture = useRef(null)
   const suppressedClick = useRef(null)
@@ -199,8 +201,12 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
   const [dropping, setDropping] = useState(false)
   const [erased, setErased] = useState([])
   const [movingDrawing, setMovingDrawing] = useState(null)
+  const transfer = usePageTransfer({ frame, pageId, editing, onAbort: abortGesture })
+  const isPlacing = transfer.view?.phase === 'place'
+  const isOverview = transfer.view?.phase === 'overview'
+  const visibleItems = isPlacing ? albumItems.filter(item => item.page_id === transfer.view.target) : items
   const drawingItems = items.filter(item => item.data.kind === 'drawing')
-  const extendsTo = items.reduce((bottom, item) => Math.max(bottom, item.data.y + item.data.h + 36), height)
+  const extendsTo = visibleItems.reduce((bottom, item) => Math.max(bottom, item.data.y + item.data.h + 36), height)
   const paperHeight = Math.max(extendsTo, Math.ceil(screenHeight * (editing ? .72 : 1) / scale))
 
   useEffect(() => {
@@ -244,13 +250,16 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
     if (!editing || event.button !== 0) return
     const active = gesture.current
     if (active) {
+      if (isOverview || isPlacing) return
       if (!mediaKinds.includes(active.item.data.kind) || active.type !== 'touch' || event.pointerType !== 'touch' || active.pointers.size !== 1) return
       event.stopPropagation()
       clearMerge()
+      transfer.reset()
       active.capture.setPointerCapture(event.pointerId)
       active.pointers.set(event.pointerId, point(event))
       active.base = { ...active.base, ...active.changes }
       active.pinch = touchMetrics(active.pointers)
+      active.usedPinch = true
       active.moved = true
       return
     }
@@ -272,6 +281,13 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
     clearTimeout(merge.current.timer)
     merge.current = null
     setMergeTarget(null)
+  }
+
+  function abortGesture() {
+    clearMerge()
+    if (gesture.current?.moved) suppressedClick.current = gesture.current.item.id
+    gesture.current = null
+    setDraft(null)
   }
 
   function trackMerge(active) {
@@ -318,17 +334,43 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
   }
 
   function move(event) {
+    const active = gesture.current
+    if (!active?.pointers.has(event.pointerId)) return
+    const phase = transfer.current()?.phase
+    if (phase === 'overview' || phase === 'place') {
+      transfer.track(event, active)
+      return
+    }
     const next = movement(event)
     if (!next) return
-    const active = gesture.current
     active.changes = { ...active.changes, ...next }
     setDraft({ id: active.item.id, ...active.changes })
-    trackMerge(active)
+    const holding = onTransfer && mediaKinds.includes(active.item.data.kind) && !active.usedPinch && transfer.track(event, active)
+    if (holding) clearMerge()
+    else trackMerge(active)
   }
 
   function finish(event) {
     const active = gesture.current
     if (!active?.pointers.has(event.pointerId)) return
+    const moving = transfer.current()
+    if (moving?.phase === 'overview' || moving?.phase === 'place') {
+      const valid = moving.phase === 'place' && frame.current.contains(document.elementFromPoint(event.clientX, event.clientY))
+      transfer.reset(!valid)
+      abortGesture()
+      if (valid) {
+        const cursor = point(event)
+        const { w, h } = active.item.data
+        const placement = {
+          x: Math.round(clamp(cursor.x - moving.offset.x, 0, Math.max(0, width - w))),
+          y: Math.round(clamp(cursor.y - moving.offset.y, 0, Math.max(0, paperHeight - h))),
+        }
+        if (moving.target === pageId) onChange(active.item.id, placement)
+        else onTransfer(active.item, moving.target, placement)
+      }
+      return
+    }
+    transfer.reset()
     clearMerge()
     const next = movement(event)
     if (next) active.changes = { ...active.changes, ...next }
@@ -377,17 +419,19 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
 
   return (
     <div
-      className={`canvas-frame ${editing ? 'is-editing' : ''} ${dropping ? 'file-drop' : ''}`}
+      className={`canvas-frame ${editing ? 'is-editing' : ''} ${dropping ? 'file-drop' : ''}${isPlacing ? ' transfer-placing' : ''}`}
       ref={frame}
       style={{ height: paperHeight * scale }}
       onPointerMove={move}
       onPointerUp={finish}
       onPointerCancel={event => {
         if (gesture.current?.pointers.has(event.pointerId)) {
-          clearMerge()
-          gesture.current = null
-          setDraft(null)
+          if (transfer.current()) transfer.cancel()
+          else abortGesture()
         }
+      }}
+      onLostPointerCapture={event => {
+        if (event.target === frame.current && transfer.current()) transfer.cancel()
       }}
       onClick={event => { if (!event.target.closest('[data-item], button')) onSelect(null) }}
       onDragOver={event => { if (editing && event.dataTransfer.types.includes('Files')) { event.preventDefault(); setDropping(true) } }}
@@ -395,22 +439,25 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
       onDrop={event => { event.preventDefault(); setDropping(false); if (editing) onDrop(event.dataTransfer.files) }}
     >
       <div className="canvas-paper" ref={paperRef} style={{ width, height: paperHeight, transform: `scale(${scale})` }} dir="ltr">
-        {[...items].sort((a, b) => a.data.z - b.data.z).map((item, index) => {
+        {[...visibleItems].sort((a, b) => a.data.z - b.data.z).map((item, index) => {
           if (item.data.kind === 'drawing') {
             return drawing && erased.includes(item.id) ? null : <SavedDrawing key={item.id} item={item} stack={index + 1} preview={movingDrawing?.id === item.id ? movingDrawing : null} />
           }
           return <Piece key={item.id} item={item} stack={index + 1} selected={selected === item.id} draft={draft?.id === item.id ? draft : null}
-            onPointerDown={start} onEdit={onEdit} onActivate={activate} onKeyDown={keyDown} viewing={viewing === item.id} editing={editing}
+            onPointerDown={start} onEdit={onEdit} onActivate={activate} onKeyDown={keyDown}
+            viewing={viewing === item.id || (isOverview || isPlacing) && transfer.view.item.id === item.id} editing={editing}
             mergeTarget={mergeTarget === item.id} />
         })}
         {drawing && <DrawingSurface key={pageId} settings={drawing} drawings={drawingItems} onDraw={onDraw} paperHeight={paperHeight}
           onErase={onErase} onErasePreview={setErased} onMove={onChange} onMovePreview={setMovingDrawing} stack={items.length + 1} />}
       </div>
-      {editing && !items.length && !drawing && <div className="canvas-empty" dir="rtl">
+      {editing && !visibleItems.length && !drawing && !isPlacing && <div className="canvas-empty" dir="rtl">
         <div className="empty-mark"><Image size={28} strokeWidth={1.5} /></div>
         <h2>עמוד חדש לסיפור שלכם</h2>
         <button className="secondary" onClick={onUpload}><Plus size={16} /> הוספת תמונות</button>
       </div>}
+      {transfer.view && <PageTransfer view={transfer.view} pages={pages} pageId={pageId}
+        items={albumItems} scale={scale} list={transfer.overviewList} Photo={Photo} />}
     </div>
   )
 }

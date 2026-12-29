@@ -149,6 +149,20 @@ export function useScrapbook(user, notify) {
     }))
   }
 
+  function moveItemAt(item, targetPage, position, newPage) {
+    const data = current.current
+    const z = data.items.reduce((top, entry) => entry.page_id === targetPage ? Math.max(top, entry.data.z ?? 0) : top, 0) + 1
+    return change({
+      ...data,
+      pages: newPage ? [...data.pages, newPage] : data.pages,
+      items: data.items.map(entry => entry.id === item.id && entry.page_id === item.page_id
+        ? { ...entry, page_id: targetPage, data: { ...entry.data, ...position, z } } : entry),
+    }, () => supabase.rpc('move_album_item_at', {
+      source_page: item.page_id, target_page: targetPage, item_id: item.id,
+      item_x: position.x, item_y: position.y, new_page_title: newPage?.title ?? null,
+    }))
+  }
+
   function mergePhotos(dragged, target) {
     const data = current.current
     const merged = mergeCarouselData(dragged.data, target.data)
@@ -171,5 +185,5 @@ export function useScrapbook(user, notify) {
     )
   }
 
-  return { records, status, saving, refresh, createAlbum, addSharedNote, setAppIcon, setAlbumOrder, insert, insertMany, update, remove, removeDrawings, moveItems, mergePhotos, updateItem }
+  return { records, status, saving, refresh, createAlbum, addSharedNote, setAppIcon, setAlbumOrder, insert, insertMany, update, remove, removeDrawings, moveItems, moveItemAt, mergePhotos, updateItem }
 }

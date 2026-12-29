@@ -22,6 +22,7 @@ import {
 import { prepareVideoUpload, previewVideo, videoAccept, videoCompressionThreshold, videoFormat, VideoSizeError } from './video'
 import { useScrapbook } from './useScrapbook'
 import { useAlbumViewControls } from './useAlbumViewControls'
+import { newPageTarget } from './usePageTransfer'
 import { clearInstallIcons, useInstallIcon } from './useInstallIcon'
 
 const tools = [
@@ -120,7 +121,9 @@ function Scrapbook({ user }) {
   const page = pages.find(entry => entry.id === pageId) ?? pages[0]
   const pageIndex = pages.findIndex(entry => entry.id === page?.id)
   const nextPagePosition = Math.max(0, ...pages.map(entry => entry.position)) + 1
-  const items = records.items.filter(item => item.page_id === page?.id)
+  const albumPageIds = new Set(pages.map(entry => entry.id))
+  const albumItems = records.items.filter(item => albumPageIds.has(item.page_id))
+  const items = albumItems.filter(item => item.page_id === page?.id)
   const selectedItem = items.find(item => item.id === selected)
   const lastDrawing = drawnHere.findLast(id => items.some(item => item.id === id))
   const theme = themes.find(option => option.id === album?.theme) ?? themes[0]
@@ -201,6 +204,19 @@ function Scrapbook({ user }) {
     } catch {
       notify('ההעברה לא נשמרה. נסו לבחור שוב את הפריטים.')
     }
+  }
+  function placeItemOnPage(item, target, position) {
+    const newPage = target === newPageTarget ? {
+      id: crypto.randomUUID(), album_id: album.id, title: `עמוד ${nextPagePosition}`, position: nextPagePosition,
+    } : null
+    const destination = newPage?.id ?? target
+    const saving = book.moveItemAt(item, destination, position, newPage)
+    setPageId(destination)
+    setSelected(item.id)
+    saving.then(() => notify('הפריט הועבר לעמוד היעד')).catch(() => {
+      setPageId(current => current === destination ? item.page_id : current)
+      notify('ההעברה לא נשמרה. אפשר לנסות שוב.')
+    })
   }
   function mergePhotos(dragged, target) {
     setSelected(target.id)
@@ -522,7 +538,7 @@ function Scrapbook({ user }) {
           </div>}
           <Canvas items={items} selected={selected} onSelect={setSelected} pageId={page.id} paperRef={paper} onView={viewPhoto} viewing={viewer?.item.id} editing={editing}
             onChange={(id, patch) => doChange(book.updateItem(id, patch))} onEdit={edit} onUpload={() => action('photo')} onDrop={upload} onMerge={mergePhotos}
-            drawing={drawing ? brush : null} onDraw={saveDrawing} onErase={eraseDrawings} />
+            drawing={drawing ? brush : null} onDraw={saveDrawing} onErase={eraseDrawings} pages={pages} albumItems={albumItems} onTransfer={placeItemOnPage} />
         </section> : editing ? <div className="empty-library"><NotebookPen size={30} />
           <button className="primary" onClick={() => setModal({ type: 'page' })}>הוספת עמוד</button>
         </div> : <div className="canvas-frame album-view-empty" />}
