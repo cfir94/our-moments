@@ -330,13 +330,26 @@ function Scrapbook({ user }) {
     } else doChange(book.updateItem(modal.item.id, changes))
     close()
   }
+  async function extractPhotos(target, changes, indices) {
+    const [first] = await book.extractPhotos(target, changes, indices)
+    setModal(current => current?.type === 'item' && current.item.id === target.id ? null : current)
+    setSelected(first.id)
+    requestAnimationFrame(() => paper.current?.querySelector(`[data-item="${first.id}"]`)?.scrollIntoView({
+      block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    }))
+    notify(indices.length === 1 ? 'התמונה הוצאה לעמוד' : 'התמונות הוצאו לעמוד')
+  }
   async function deleteItem(item) {
     setSelected(null)
     close()
     try {
-      await book.remove('items', item.id)
-      const paths = item.data.kind === 'carousel' ? item.data.slides.map(slide => slide.path) : [item.data.path]
-      await Promise.all([removePhotos(paths), removeVideo(item.data.videoPath)])
+      await book.remove('items', item.id, item.data)
+      const photoPaths = data => data.kind === 'carousel' ? data.slides.map(slide => slide.path) : [data.path]
+      const kept = new Set([
+        ...records.albums.map(entry => entry.cover_path),
+        ...records.items.filter(row => row.id !== item.id).flatMap(row => photoPaths(row.data)),
+      ])
+      await Promise.all([removePhotos(photoPaths(item.data).filter(path => !kept.has(path))), removeVideo(item.data.videoPath)])
     } catch {
       notify('המחיקה לא הושלמה.')
     }
@@ -626,7 +639,8 @@ function Scrapbook({ user }) {
     </Dialog>}
     {modal?.type === 'import' && <ImportDialog book={book} user={user} onClose={close} onOpenAlbum={chooseAlbum} />}
     {modal?.type === 'item' && <Dialog title={modal.isNew ? `הוספת ${itemNames[modal.item.data.kind]}` : `עריכת ${itemNames[modal.item.data.kind]}`} wide={modal.item.data.kind === 'photo'} onClose={close}>
-      <ItemForm item={modal.item} onSave={saveItem} onDelete={modal.isNew ? null : () => setModal({ type: 'delete', item: modal.item })} />
+      <ItemForm item={modal.item} onSave={saveItem} onDelete={modal.isNew ? null : () => setModal({ type: 'delete', item: modal.item })}
+        onExtract={modal.item.data.kind === 'carousel' && !modal.isNew ? (changes, indices) => extractPhotos(modal.item, changes, indices) : null} />
     </Dialog>}
     {modal?.type === 'delete' && <Dialog title="להסיר את הפריט מהעמוד?" onClose={close}><div className="dialog-actions">
       <button className="primary" onClick={() => deleteItem(modal.item)}>הסרה</button><button className="secondary" onClick={close}>ביטול</button>

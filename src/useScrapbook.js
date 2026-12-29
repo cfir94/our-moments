@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { mergeCarouselData } from './model'
+import { extractCarouselData, mergeCarouselData } from './model'
 import { loadLocal, loadRemote, saveLocal, supabase } from './storage'
 
 const blank = { albums: [], pages: [], items: [], shared_notes: [] }
@@ -120,11 +120,16 @@ export function useScrapbook(user, notify) {
     )
   }
 
-  function remove(table, id) {
+  function remove(table, id, expectedData) {
     const data = current.current
+    if (expectedData && JSON.stringify(data[table].find(row => row.id === id)?.data) !== JSON.stringify(expectedData)) {
+      return Promise.reject(new Error('Item changed'))
+    }
     return change(
       { ...data, [table]: data[table].filter(row => row.id !== id) },
-      () => supabase.from(table).delete().eq('id', id).select('id').single(),
+      () => expectedData
+        ? supabase.rpc('delete_scrapbook_item', { item_id: id, previous_data: expectedData })
+        : supabase.from(table).delete().eq('id', id).select('id').single(),
     )
   }
 
@@ -175,6 +180,24 @@ export function useScrapbook(user, notify) {
     }))
   }
 
+  async function extractPhotos(carousel, changes, indices) {
+    const data = current.current
+    const item = data.items.find(row => row.id === carousel.id && row.page_id === carousel.page_id && row.data.kind === 'carousel')
+    if (!item || JSON.stringify(item.data.slides) !== JSON.stringify(carousel.data.slides)) throw new Error('Carousel changed')
+
+    const neighbors = data.items.filter(row => row.page_id === item.page_id)
+    const { remaining, photos } = extractCarouselData(item, changes, indices, neighbors)
+    if (!photos.length) throw new Error('No photos selected')
+    const items = remaining
+      ? data.items.map(row => row.id === item.id ? { ...row, data: remaining } : row)
+      : data.items.filter(row => row.id !== item.id)
+    await change({ ...data, items: [...items, ...photos] }, () => supabase.rpc('extract_carousel_photos', {
+      carousel_id: item.id, expected_page: item.page_id, previous_data: item.data, remaining_data: remaining,
+      extracted: photos.map(({ id, data, created_at }) => ({ id, data, created_at })),
+    }))
+    return photos
+  }
+
   function updateItem(id, patch) {
     const item = current.current.items.find(row => row.id === id)
     if (!item) return Promise.resolve()
@@ -185,5 +208,5 @@ export function useScrapbook(user, notify) {
     )
   }
 
-  return { records, status, saving, refresh, createAlbum, addSharedNote, setAppIcon, setAlbumOrder, insert, insertMany, update, remove, removeDrawings, moveItems, moveItemAt, mergePhotos, updateItem }
+  return { records, status, saving, refresh, createAlbum, addSharedNote, setAppIcon, setAlbumOrder, insert, insertMany, update, remove, removeDrawings, moveItems, moveItemAt, mergePhotos, extractPhotos, updateItem }
 }

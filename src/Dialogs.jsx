@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react'
-import { ArrowLeft, BookHeart, Crop, LockKeyhole, RotateCcw, SlidersHorizontal, Sparkles, X } from 'lucide-react'
+import { ArrowLeft, BookHeart, Check, Crop, LockKeyhole, RotateCcw, SlidersHorizontal, Sparkles, X } from 'lucide-react'
 import { carouselCoverIndex, clamp, itemNames, stickers, themes, width } from './model'
 import { supabase } from './storage'
 import { Photo } from './Canvas'
@@ -82,8 +82,8 @@ function geometry(data, values) {
   return { w, h, rotation: Number(values.get('rotation')), x: clamp(data.x, 0, width - w), y: Math.max(0, data.y) }
 }
 
-function ItemActions({ onDelete, busy }) {
-  return <div className="dialog-actions"><button className="primary" disabled={busy}>{busy ? 'שומרים…' : 'שמירת השינויים'}</button>
+function ItemActions({ onDelete, busy, disabled, label = 'שמירת השינויים' }) {
+  return <div className="dialog-actions"><button className="primary" disabled={busy || disabled}>{busy ? 'שומרים…' : label}</button>
     {onDelete && <button type="button" className="text-action danger" disabled={busy} onClick={onDelete}>מחיקה</button>}</div>
 }
 
@@ -93,45 +93,59 @@ export function ItemForm(props) {
   return <TextItemForm {...props} />
 }
 
-function MediaCaptionForm({ item, onSave, onDelete }) {
+function MediaCaptionForm({ item, onSave, onDelete, onExtract }) {
   const { data } = item
   const isCarousel = data.kind === 'carousel'
   const [coverIndex, setCoverIndex] = useState(() => carouselCoverIndex(data))
   const [poster, setPoster] = useState(null)
   const [saving, setSaving] = useState(false)
-  const [saveError, setSaveError] = useState(false)
+  const [saveError, setSaveError] = useState('')
+  const [extracting, setExtracting] = useState(false)
+  const [picked, setPicked] = useState([])
   return <form className="form-stack" onSubmit={async event => {
     event.preventDefault()
-    if (saving) return
+    if (saving || (extracting && !picked.length)) return
     const values = new FormData(event.currentTarget)
     const changes = { ...geometry(data, values), label: values.get('caption').trim(), ...(isCarousel ? { coverIndex } : {}) }
-    if (!poster) return onSave(changes)
+    if (!poster && !extracting) return onSave(changes)
     setSaving(true)
-    setSaveError(false)
+    setSaveError('')
     try {
-      await onSave(changes, poster)
+      if (extracting) await onExtract(changes, picked)
+      else await onSave(changes, poster)
     } catch {
-      setSaveError(true)
+      setSaveError(extracting ? 'ההוצאה לא נשמרה. פתחו מחדש את הקרוסלה ובחרו את התמונות.' : 'לא הצלחנו לשמור את התמונה המקדימה. נסו תמונה אחרת.')
     } finally {
       setSaving(false)
     }
   }}>
     <label>{isCarousel ? 'כיתוב לקרוסלה' : 'כיתוב לסרטון'}<input name="caption" defaultValue={data.label} maxLength={52} autoFocus /></label>
-    {isCarousel && <section className="form-stack" aria-label="תמונה עליונה בקרוסלה">
-      <strong className="field-label">תמונה עליונה בקרוסלה</strong>
+    {isCarousel && <section className="form-stack" aria-label={extracting ? 'בחירת תמונות להוצאה' : 'תמונה עליונה בקרוסלה'}>
+      <div className="carousel-photo-controls">
+        <strong className="field-label">{extracting ? 'בחירת תמונות להוצאה' : 'תמונה עליונה בקרוסלה'}</strong>
+        {onExtract && <button type="button" className="secondary" disabled={saving}
+          onClick={() => { setExtracting(value => !value); setPicked([]); setSaveError('') }}>
+          {extracting ? 'חזרה לבחירת תמונה עליונה' : 'הוצאת תמונות לעמוד'}
+        </button>}
+      </div>
       <div className="cover-picker">
         {data.slides.map((slide, index) => <button type="button" key={index} className="cover-choice"
-          aria-pressed={index === coverIndex} aria-label={`תמונה ${index + 1}${slide.label ? ` · ${slide.label}` : ''}`}
-          onClick={() => setCoverIndex(index)}>
+          aria-pressed={extracting ? picked.includes(index) : index === coverIndex} disabled={saving}
+          aria-label={`תמונה ${index + 1}${slide.label ? ` · ${slide.label}` : ''}`}
+          onClick={() => extracting
+            ? setPicked(current => current.includes(index) ? current.filter(value => value !== index) : [...current, index])
+            : setCoverIndex(index)}>
           <ItemPreview data={{ ...slide, kind: 'photo' }} />
+          {extracting && picked.includes(index) && <span className="carousel-pick" aria-hidden="true"><Check size={16} /></span>}
         </button>)}
       </div>
     </section>}
     <LayoutFields data={data} />
     {!isCarousel && <VideoPosterEditor videoPath={data.videoPath} poster={poster} busy={saving}
-      onChange={image => { setPoster(image); setSaveError(false) }} />}
-    {saveError && <p className="album-order-hint" role="status">לא הצלחנו לשמור את התמונה המקדימה. נסו תמונה אחרת.</p>}
-    <ItemActions onDelete={onDelete} busy={saving} />
+      onChange={image => { setPoster(image); setSaveError('') }} />}
+    {saveError && <p className="album-order-hint" role="status">{saveError}</p>}
+    <ItemActions onDelete={extracting ? null : onDelete} busy={saving} disabled={extracting && !picked.length}
+      label={extracting ? `הוצאה לעמוד (${picked.length})` : undefined} />
   </form>
 }
 

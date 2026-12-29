@@ -1,3 +1,5 @@
+import { photoFrame } from './photoEdits'
+
 export const width = 1000
 export const height = 600
 
@@ -133,6 +135,41 @@ export function mergeCarouselData(dragged, target) {
   }
   const slides = target.kind === 'carousel' ? target.slides : [slide(target)]
   return { ...target, kind: 'carousel', slides: [...slides, slide(dragged)] }
+}
+
+export function extractCarouselData(item, changes, indices, neighbors) {
+  const data = { ...item.data, ...changes }
+  const selected = new Set(indices)
+  const cover = data.slides[carouselCoverIndex(data)]
+  const kept = data.slides.filter((_, index) => !selected.has(index))
+  let remaining = null
+  if (kept.length === 1) {
+    const { x, y, w, h, rotation, tape, z } = data
+    remaining = { ...kept[0], kind: 'photo', x, y, w, h, rotation, tape, z, label: kept[0].label || data.label }
+  } else if (kept.length > 1) {
+    remaining = { ...data, slides: kept, coverIndex: Math.max(0, kept.indexOf(cover)) }
+  }
+
+  const gap = 36
+  let right = width - gap
+  let y = gap + neighbors.reduce((bottom, row) => Math.max(bottom, row.data.y + row.data.h), data.y + data.h)
+  let rowHeight = 0
+  let z = neighbors.reduce((top, row) => Math.max(top, row.data.z ?? 0), 0)
+  const extractedAt = Date.now()
+  const photos = data.slides.filter((_, index) => selected.has(index)).map((slide, index) => {
+    const frame = photoFrame(slide.aspect || 1.35)
+    if (right - frame.w < gap) {
+      right = width - gap
+      y += rowHeight + gap
+      rowHeight = 0
+    }
+    const x = right - frame.w
+    right = x - gap
+    rowHeight = Math.max(rowHeight, frame.h)
+    const photo = newItem('photo', item.page_id, [], { ...slide, ...frame, x, y, z: ++z })
+    return { ...photo, created_at: new Date(extractedAt + index).toISOString() }
+  })
+  return { remaining, photos }
 }
 
 export function clamp(value, min, max) {

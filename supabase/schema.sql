@@ -192,6 +192,66 @@ $$;
 revoke all on function public.merge_album_photos(uuid, uuid, jsonb, jsonb, jsonb) from public, anon, authenticated;
 grant execute on function public.merge_album_photos(uuid, uuid, jsonb, jsonb, jsonb) to authenticated;
 
+create function public.extract_carousel_photos(carousel_id uuid, expected_page uuid, previous_data jsonb, remaining_data jsonb, extracted jsonb)
+returns void
+language plpgsql security invoker set search_path = ''
+as $$
+declare
+  kept jsonb;
+begin
+  perform id from public.items where id = carousel_id and page_id = expected_page
+    and data = previous_data and data ->> 'kind' = 'carousel' for update;
+  if not found then raise exception 'Carousel selection changed' using errcode = '22023'; end if;
+
+  if remaining_data = 'null'::jsonb then remaining_data := null; end if;
+  kept := case
+    when remaining_data is null then '[]'::jsonb
+    when remaining_data ->> 'kind' = 'photo' then jsonb_build_array(remaining_data)
+    when remaining_data ->> 'kind' = 'carousel' then remaining_data -> 'slides'
+  end;
+  if jsonb_typeof(kept) is distinct from 'array' or jsonb_typeof(extracted) is distinct from 'array' then
+    raise exception 'Invalid carousel photos' using errcode = '22023';
+  end if;
+  if jsonb_array_length(extracted) = 0
+    or jsonb_array_length(extracted) + jsonb_array_length(kept) <> jsonb_array_length(previous_data -> 'slides')
+    or exists (select from jsonb_array_elements(extracted) as photo where photo -> 'data' ->> 'kind' is distinct from 'photo')
+    or exists (
+      select value ->> 'path', value ->> 'asset' from jsonb_array_elements(previous_data -> 'slides')
+      except all
+      select photo ->> 'path', photo ->> 'asset' from (
+        select value as photo from jsonb_array_elements(kept)
+        union all
+        select value -> 'data' from jsonb_array_elements(extracted)
+      ) as outputs
+    ) then
+    raise exception 'Invalid carousel photos' using errcode = '22023';
+  end if;
+
+  if remaining_data is null then
+    delete from public.items where id = carousel_id;
+  else
+    update public.items set data = remaining_data where id = carousel_id;
+  end if;
+  insert into public.items (id, page_id, created_at, data)
+    select photo.id, expected_page, photo.created_at, photo.data
+    from jsonb_to_recordset(extracted) as photo(id uuid, created_at timestamptz, data jsonb);
+end
+$$;
+revoke all on function public.extract_carousel_photos(uuid, uuid, jsonb, jsonb, jsonb) from public, anon, authenticated;
+grant execute on function public.extract_carousel_photos(uuid, uuid, jsonb, jsonb, jsonb) to authenticated;
+
+create function public.delete_scrapbook_item(item_id uuid, previous_data jsonb)
+returns void
+language plpgsql security invoker set search_path = ''
+as $$
+begin
+  delete from public.items where id = item_id and data = previous_data;
+  if not found then raise exception 'Item selection changed' using errcode = '22023'; end if;
+end
+$$;
+revoke all on function public.delete_scrapbook_item(uuid, jsonb) from public, anon, authenticated;
+grant execute on function public.delete_scrapbook_item(uuid, jsonb) to authenticated;
+
 create function public.patch_scrapbook_item(item_id uuid, patch jsonb)
 returns void
 language plpgsql security invoker set search_path = ''

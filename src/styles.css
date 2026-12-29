@@ -688,6 +688,14 @@ dialog.photo-viewer {
 }
 .cover-choice[aria-pressed="true"] { border-color: var(--accent); background: #f5e2ea; }
 .cover-choice .move-item-preview { height: 72px; }
+.carousel-photo-controls { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.carousel-photo-controls .secondary { min-height: 35px; padding: 5px 9px; font-size: 13px; }
+.cover-picker .cover-choice { position: relative; }
+.carousel-pick {
+  position: absolute; inset-block-start: 7px; inset-inline-end: 7px;
+  display: grid; place-items: center; width: 25px; height: 25px;
+  border-radius: 50%; background: var(--accent-dark); color: var(--white);
+}
 .cover-auto { align-content: center; font-size: 12px; gap: 4px; }
 .page-background-colors { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .page-background-colors .secondary { min-height: 35px; padding: 5px 9px; }
