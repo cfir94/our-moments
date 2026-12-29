@@ -267,6 +267,9 @@ dialog::backdrop { background: #422b3660; }
 .form-stack .checkbox input { width: auto; accent-color: #a45678; }
 .form-stack input[type="color"] { width: 42px; height: 30px; padding: 2px; }
 .dialog-actions { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+.album-download .dialog-actions { flex-wrap: wrap; gap: 8px; }
+.album-download a { text-decoration: none; }
+.album-download progress { width: 100%; accent-color: var(--accent); }
 .text-action { border: 0; background: transparent; color: var(--accent); font-weight: 750; padding: 7px; }
 .text-action:hover { color: var(--accent-dark); text-decoration: underline; }
 .danger, .form-error { color: #a13752; }
@@ -575,12 +578,14 @@ dialog.photo-viewer {
 .is-viewing-album { --view-controls-bottom: max(13px, env(safe-area-inset-bottom)); }
 .is-viewing-album .canvas-frame { min-height: 100dvh; }
 .is-viewing-album .canvas-frame { touch-action: pan-y pinch-zoom; }
-.album-view-back {
-  position: fixed; z-index: 9; inset-inline-start: max(13px, env(safe-area-inset-right));
+.album-view-back, .album-view-download {
+  position: fixed; z-index: 9;
   top: max(13px, env(safe-area-inset-top)); width: 45px; height: 45px;
   display: grid; place-items: center; padding: 0; border: 1px solid #eadce1;
   border-radius: 50%; color: var(--accent-dark); background: #fffdfaeb; box-shadow: 0 4px 14px #58374625;
 }
+.album-view-back { inset-inline-start: max(13px, env(safe-area-inset-right)); }
+.album-view-download { inset-inline-end: max(13px, env(safe-area-inset-left)); }
 .album-view-dock {
   position: fixed; z-index: 10; inset-inline: 0; bottom: var(--view-controls-bottom);
   display: grid; justify-items: center; opacity: 0; pointer-events: none;

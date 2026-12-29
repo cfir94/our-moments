@@ -8,6 +8,7 @@ import Canvas, { useMediaSource } from './Canvas'
 import { photoFrame } from './photoEdits'
 import PhotoViewer from './PhotoViewer'
 import AlbumMusic, { MusicSettings } from './AlbumMusic'
+import AlbumDownload from './AlbumDownload'
 import MoveItemsForm from './MoveItemsForm'
 import PageBackgroundForm from './PageBackground'
 import Library, { AlbumCoverForm, AlbumOrderForm, NoteForm } from './Library'
@@ -464,6 +465,9 @@ function Scrapbook({ user }) {
   function viewPhoto(item, origin) {
     if (origin) setViewer({ item, origin, photos: item.data.kind === 'video' ? null : albumPhotoSequence(pages, albumItems) })
   }
+  function downloadAlbum() {
+    setModal({ type: 'download', title: album.title, photos: albumPhotoSequence(pages, albumItems) })
+  }
   function pickFiles(kind) {
     fileIntent.current = kind
     fileInput.current.accept = kind === 'video' ? videoAccept : 'image/*'
@@ -513,6 +517,8 @@ function Scrapbook({ user }) {
         aria-label={album.title} style={pagePaper(page?.theme, album.theme)} {...viewHandlers}>
         {viewingAlbum && <button type="button" className="album-view-back" aria-label="כל האלבומים" title="חזרה לכל האלבומים"
           onClick={goHome}><ArrowRight size={22} strokeWidth={1.9} /></button>}
+        {viewingAlbum && <button type="button" className="album-view-download" aria-label="הורדת תמונות מהאלבום"
+          title="הורדת תמונות מהאלבום" onClick={downloadAlbum}><ArrowDownToLine size={21} strokeWidth={1.9} /></button>}
         <div className={viewingAlbum ? `album-view-dock${viewInput ? ' show-view-controls' : ''}` : undefined}>
           <div className={`album-heading${viewingAlbum ? ' album-view-actions' : ''}`} data-view-controls={viewingAlbum ? '' : undefined}>
             {viewingAlbum && <button type="button" className="album-edit-pencil" aria-label="עריכה" title="עריכה" ref={viewPencilButton}
@@ -527,6 +533,9 @@ function Scrapbook({ user }) {
               </button>}
               {editing && page && <button className="secondary album-cover-settings" onClick={() => setModal({ type: 'page-background', page })}>
                 <Palette size={16} /> רקע לעמוד
+              </button>}
+              {editing && <button className="secondary album-cover-settings" onClick={downloadAlbum}>
+                <ArrowDownToLine size={16} /> הורדת תמונות מהאלבום
               </button>}
             </div>
             <div className="album-heading-actions">
@@ -599,6 +608,7 @@ function Scrapbook({ user }) {
         <button className="secondary" onClick={close}>ביטול</button></div>
     </Dialog>}
     {modal?.type === 'page' && <Dialog title={modal.page ? 'עריכת עמוד' : 'עמוד חדש'} onClose={close}><PageForm page={modal.page} onSave={savePage} /></Dialog>}
+    {modal?.type === 'download' && <AlbumDownload title={modal.title} photos={modal.photos} onClose={close} />}
     {modal?.type === 'page-background' && <Dialog title="רקע לעמוד" onClose={close}>
       <PageBackgroundForm page={modal.page} albumTheme={album.theme} onSave={values => {
         doChange(book.update('pages', modal.page.id, values).then(() => notify('רקע העמוד נשמר')))
