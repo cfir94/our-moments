@@ -490,7 +490,7 @@ function Scrapbook({ user }) {
           pending={pendingNote} placeNote={placeNote} cancelPlacement={cancelNotePlacement} />
       : <main className={`album-workspace${viewingAlbum ? ' is-viewing-album' : ''}`}
         aria-label={album.title} style={{ '--paper': theme.paper, '--paper-dot': theme.ink }} {...viewHandlers}>
-        <div className={viewingAlbum ? `album-view-dock${viewInput ? ' show-view-controls' : ''}${viewInput === 'touch' ? ' touch-view-controls' : ''}` : undefined}>
+        <div className={viewingAlbum ? `album-view-dock${viewInput ? ' show-view-controls' : ''}` : undefined}>
           <div className={`album-heading${viewingAlbum ? ' album-view-actions' : ''}`} data-view-controls={viewingAlbum ? '' : undefined}>
             {viewingAlbum && <button type="button" className="album-edit-pencil" aria-label="עריכה" title="עריכה" ref={viewPencilButton}
               onClick={toggleEditing}><Pencil size={21} strokeWidth={1.8} /></button>}

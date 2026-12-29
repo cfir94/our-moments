@@ -516,10 +516,10 @@ dialog.photo-viewer {
 }
 .album-heading.album-view-actions {
   width: max-content; max-width: calc(100% - 24px); padding: 5px 9px;
-  flex-flow: row wrap; justify-content: center; align-items: center; gap: 5px 11px;
+  flex-flow: row nowrap; justify-content: center; align-items: center; gap: 11px;
   border: 1px solid #eadce1; border-radius: 16px; background: #fffdfafa; box-shadow: 0 5px 22px #58374629;
 }
-.album-view-actions .album-heading-text { display: flex; align-items: center; gap: 6px; }
+.album-view-actions .album-heading-text { display: flex; flex: none; align-items: center; gap: 6px; }
 .album-view-actions .back-link { min-height: 40px; padding-inline: 5px; white-space: nowrap; font-size: 13px; }
 .album-view-actions .album-music { margin-top: 0; }
 .album-view-actions .album-track-title { max-width: 15ch; }
@@ -529,17 +529,27 @@ dialog.photo-viewer {
   border: 1px solid #edd4df; border-radius: 50%; background: #fff5fa; color: var(--accent-dark);
 }
 .album-edit-pencil:hover { background: #f7e7ef; }
-.touch-view-controls .album-edit-pencil {
-  position: absolute; inset-inline-start: 17px; bottom: 105px;
-  width: 49px; height: 49px; background: #fff9fc; box-shadow: 0 4px 15px #64425732;
-}
 .album-view-dock:is(.show-view-controls, :has(:focus-visible)) {
   opacity: 1; transform: translateY(0);
 }
 .album-view-dock:is(.show-view-controls, :has(:focus-visible)) .album-view-actions { pointer-events: auto; }
 @media (max-width: 730px) {
+  .album-heading.album-view-actions { max-width: calc(100% - 16px); padding-inline: 6px; gap: 6px; }
   .album-view-actions .album-track-title { display: none; }
   .album-view-actions .page-select { max-width: min(34vw, 150px); }
+}
+@media (max-width: 360px) {
+  .album-view-actions .back-link { padding-inline: 2px; gap: 4px; font-size: 12px; }
+  .album-view-actions .page-count { display: none; }
+}
+@media (min-width: 740px) and (any-pointer: coarse) {
+  .is-viewing-album { --view-controls-bottom: max(27px, calc(env(safe-area-inset-bottom) + 11px)); }
+  .album-heading.album-view-actions { padding: 8px 12px; gap: 13px; border-radius: 18px; }
+  .album-view-actions .album-edit-pencil, .album-view-actions .music-toggle { width: 46px; height: 46px; }
+  .album-view-actions .back-link { min-height: 46px; font-size: 14px; }
+  .album-view-actions .page-navigation .icon-button { width: 40px; height: 44px; }
+  .album-view-actions .page-select select { min-height: 42px; font-size: 14px; }
+  .album-view-actions .page-count { font-size: 11px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .album-view-dock { transition: none; }
