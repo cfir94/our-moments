@@ -55,8 +55,11 @@ export async function saveAppIcon(file, user) {
   if (!file.type.startsWith('image/') || file.size > 30 * 1024 * 1024) {
     throw new Error('בחרו תמונה בגודל של עד 30 מ״ב.')
   }
-  const icon = await prepareAppIcon(file)
-  const path = `${user?.id ?? 'local'}/${crypto.randomUUID()}.png`
+  return storeAppIcon(await prepareAppIcon(file), user?.id)
+}
+
+async function storeAppIcon(icon, userId) {
+  const path = `${userId ?? 'local'}/${crypto.randomUUID()}.png`
   if (!supabase) {
     await local(store => store.put(icon, path), 'readwrite')
   } else {
@@ -64,6 +67,15 @@ export async function saveAppIcon(file, user) {
     if (error) throw error
   }
   return path
+}
+
+export async function upgradeAppIcon(icon, previousPath, userId) {
+  const path = await storeAppIcon(icon, userId)
+  const { data, error } = await supabase.from('scrapbook_settings').update({ icon_path: path })
+    .eq('id', 1).eq('icon_path', previousPath).select('id').maybeSingle()
+  if (!data && (!error || /^[0-9A-Z]{5}$/.test(error.code))) await removeAppIcon(path).catch(() => {})
+  if (error) throw error
+  return data ? privateIcon(path) : null
 }
 
 async function uploadMedia(bucket, path, blob, onProgress) {

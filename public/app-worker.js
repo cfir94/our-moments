@@ -1,5 +1,5 @@
 const installCache = 'our-moments-install-icons-v1'
-const iconUrls = new Set([180, 192, 512].map(size =>
+const iconUrls = new Set([192, 512].map(size =>
   new URL(`install-icon-${size}.png`, self.registration.scope).href))
 
 self.addEventListener('install', event => event.waitUntil(self.skipWaiting()))

@@ -115,7 +115,7 @@ function Scrapbook({ user }) {
   const finishEditButton = useRef(null)
   const { records, status, saving } = book
   const iconSource = useMediaSource(records.iconPath, privateIcon, 540000)?.url
-  const icon = useInstallIcon(iconSource)
+  const icon = useInstallIcon(iconSource, records.iconPath, user?.id)
   const album = records.albums.find(entry => entry.id === albumId) ?? records.albums[0]
   const pages = records.pages.filter(entry => entry.album_id === album?.id).sort((a, b) => a.position - b.position)
   const page = pages.find(entry => entry.id === pageId) ?? pages[0]
