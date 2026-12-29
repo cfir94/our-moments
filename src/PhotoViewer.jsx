@@ -1,7 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Pencil, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Minus, Pencil, Plus, X } from 'lucide-react'
 import { Photo, VideoPlayer } from './Canvas'
 import { carouselCoverIndex, itemNames, width } from './model'
+import { usePhotoZoom } from './usePhotoZoom'
+
+const arrowPan = { ArrowLeft: [70, 0], ArrowRight: [-70, 0], ArrowUp: [0, 70], ArrowDown: [0, -70] }
+const zoomStep = 1.45
 
 function originTransform(origin, destination, angle, visibleAspect) {
   if (!origin?.isConnected) return 'scale(.94)'
@@ -22,10 +26,10 @@ export default function PhotoViewer({ item, origin, photos, onClose, onEdit }) {
   const dialog = useRef(null)
   const destination = useRef(null)
   const picture = useRef(null)
+  const zoomLayer = useRef(null)
   const backdrop = useRef(null)
   const animations = useRef([])
   const closing = useRef(false)
-  const swipe = useRef(null)
   const coverIndex = item.data.kind === 'carousel' ? carouselCoverIndex(item.data) : undefined
   const openingIndex = photos?.findIndex(entry => entry.item.id === item.id && entry.slide === coverIndex) ?? -1
   const gallery = openingIndex >= 0 ? photos : [{ item, photo: item.data.slides?.[coverIndex] ?? item.data }]
@@ -45,6 +49,9 @@ export default function PhotoViewer({ item, origin, photos, onClose, onEdit }) {
       || current.photo.aspect || (natural?.index === index ? natural.aspect : null)
       || (onOpeningPhoto ? visibleAspect || origin.offsetWidth / origin.offsetHeight : null) || 1.35
   const source = image?.currentSrc
+  const { zoom, canZoomIn, changeZoom, pan, reset, handlers } = usePhotoZoom({
+    enabled: !isVideo, viewport: destination, surface: picture, onSwipe: navigate,
+  })
 
   useEffect(() => {
     const element = dialog.current
@@ -85,32 +92,28 @@ export default function PhotoViewer({ item, origin, photos, onClose, onEdit }) {
         : { transform: 'scale(.97)', opacity: 0 }], exit),
       backdrop.current.animate([{ opacity }, { opacity: 0 }], exit),
     ]
+    if (zoom.scale > 1) {
+      const layer = zoomLayer.current
+      animations.current.push(layer.animate([{ transform: getComputedStyle(layer).transform }, { transform: 'none' }], exit))
+    }
     Promise.allSettled(animations.current.map(animation => animation.finished)).then(done)
   }
 
   function navigate(step) {
-    if (canNavigate && !closing.current) setIndex(current => (current + step + gallery.length) % gallery.length)
+    if (!canNavigate || closing.current) return
+    reset()
+    setIndex(current => (current + step + gallery.length) % gallery.length)
   }
 
   function onKey(event) {
-    if (!canNavigate || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return
+    if (isVideo || closing.current || event.ctrlKey || event.metaKey || event.altKey) return
+    if (event.key === '+' || event.key === '=') changeZoom(zoomStep)
+    else if (event.key === '-') changeZoom(1 / zoomStep)
+    else if (event.key === '0') reset()
+    else if (zoom.scale > 1 && arrowPan[event.key]) pan(...arrowPan[event.key])
+    else if (canNavigate && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) navigate(event.key === 'ArrowLeft' ? 1 : -1)
+    else return
     event.preventDefault()
-    navigate(event.key === 'ArrowLeft' ? 1 : -1)
-  }
-
-  function startSwipe(event) {
-    if (!canNavigate || event.pointerType !== 'touch' || !event.isPrimary) return
-    swipe.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY }
-    event.currentTarget.setPointerCapture(event.pointerId)
-  }
-
-  function finishSwipe(event) {
-    const start = swipe.current
-    if (start?.pointer !== event.pointerId) return
-    swipe.current = null
-    const dx = event.clientX - start.x
-    const dy = event.clientY - start.y
-    if (Math.abs(dx) > 32 && Math.abs(dx) > Math.abs(dy) * 1.25) navigate(dx < 0 ? 1 : -1)
   }
 
   const kind = itemNames[item.data.kind]
@@ -121,13 +124,19 @@ export default function PhotoViewer({ item, origin, photos, onClose, onEdit }) {
     onCancel={event => { event.preventDefault(); close() }} onKeyDown={onKey}>
     <div className="viewer-backdrop" ref={backdrop} onClick={() => close()} />
     <button className="viewer-close" aria-label={`סגירת ${kind}`} onClick={() => close()} autoFocus><X size={23} /></button>
+    {!isVideo && <div className="viewer-zoom-controls" role="group" aria-label="זום בתמונה" dir="ltr">
+      <button type="button" aria-label="הקטנת זום" onClick={() => changeZoom(1 / zoomStep)} disabled={zoom.scale === 1}><Minus size={18} /></button>
+      <button type="button" aria-label="איפוס זום" title="איפוס זום" onClick={reset}>{Math.round(zoom.scale * 100)}%</button>
+      <button type="button" aria-label="הגדלת זום" onClick={() => changeZoom(zoomStep)} disabled={!canZoomIn}><Plus size={18} /></button>
+    </div>}
     <figure className="viewer-stage">
       <div className="viewer-destination" ref={destination} style={{ '--photo-ratio': ratio }}>
-        <div className="viewer-picture" ref={picture} onClick={isVideo || canNavigate ? undefined : () => close()}
-          onPointerDown={startSwipe} onPointerUp={finishSwipe} onPointerCancel={() => { swipe.current = null }}>
+        <div className={`viewer-picture${!isVideo ? ' zoomable-picture' : ''}${zoom.scale > 1 ? ' is-zoomed' : ''}`} ref={picture} {...handlers}>
           {isVideo ? <VideoPlayer path={item.data.videoPath} poster={source} label={label} />
-            : <Photo key={index} data={photo} sourceOverride={onOpeningPhoto ? source : undefined}
-              onImageLoad={image => setNatural({ index, aspect: image.naturalWidth / image.naturalHeight })} />}
+            : <div className="viewer-zoom-layer" ref={zoomLayer} style={{ transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})` }}>
+              <Photo key={index} data={photo} sourceOverride={onOpeningPhoto ? source : undefined}
+                onImageLoad={image => setNatural({ index, aspect: image.naturalWidth / image.naturalHeight })} />
+            </div>}
         </div>
         {canNavigate && <>
           <button className="carousel-nav carousel-previous" aria-label="התמונה הקודמת" onClick={() => navigate(-1)}><ChevronRight size={24} /></button>
