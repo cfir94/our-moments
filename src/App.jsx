@@ -127,7 +127,7 @@ function Scrapbook({ user }) {
   const title = records.title ?? demoTitle
   const people = records.people ?? (import.meta.env.VITE_DEMO_PRIVATE_TITLE ? ['שירה', 'כפיר'] : ['אור', 'גל'])
   const viewingAlbum = view === 'editor' && !!album && !editing
-  const { position: editPencil, handlers: viewHandlers } = useAlbumViewControls(viewingAlbum && !viewer && !modal, page?.id)
+  const { input: viewInput, handlers: viewHandlers } = useAlbumViewControls(viewingAlbum && !viewer && !modal, page?.id)
 
   useEffect(() => { document.title = title }, [title])
   const close = () => setModal(null)
@@ -472,27 +472,28 @@ function Scrapbook({ user }) {
           deleteNote={note => setModal({ type: 'remove-shared-note', note })}
           moveNote={(note, position) => doChange(book.update('shared_notes', note.id, position))}
           pending={pendingNote} placeNote={placeNote} cancelPlacement={cancelNotePlacement} />
-      : <main className={`album-workspace${viewingAlbum ? ' is-viewing-album' : ''}${editPencil ? ' show-view-controls' : ''}`}
+      : <main className={`album-workspace${viewingAlbum ? ' is-viewing-album' : ''}`}
         aria-label={album.title} style={{ '--paper': theme.paper, '--paper-dot': theme.ink }} {...viewHandlers}>
-        <div className={`album-heading${viewingAlbum ? ' album-view-actions' : ''}`} data-view-controls={viewingAlbum ? '' : undefined}>
-          <div className="album-heading-text">
-            <button className="heading-kicker back-link" onClick={goHome}><ArrowRight size={15} /> כל האלבומים</button>
-            {editing && <h1>{album.title}</h1>}
-            {editing && album.description && <p>{album.description}</p>}
-            <AlbumMusic album={album} editing={editing} onExit={fadeMusic} manage={() => setModal({ type: 'music', albumId: album.id })} />
-            {editing && <button className="secondary album-cover-settings" onClick={() => setModal({ type: 'cover' })}>
-              <ImagePlus size={16} /> תמונת נושא
-            </button>}
-          </div>
-          <div className="album-heading-actions">
-            {page && <PageNavigation pages={pages} page={page} pageIndex={pageIndex} choosePage={choosePage} setModal={setModal} editing={editing} />}
-            {editing && <button className="icon-button album-details" onClick={() => setModal({ type: 'album', album })} title="שם, תיאור וצבע האלבום" aria-label="עריכת פרטי אלבום"><BookHeart size={19} /></button>}
-            {editing && <button className="primary edit-mode-button" ref={finishEditButton} onClick={toggleEditing}><Check size={16} /> סיום עריכה</button>}
+        <div className={viewingAlbum ? `album-view-dock${viewInput ? ' show-view-controls' : ''}${viewInput === 'touch' ? ' touch-view-controls' : ''}` : undefined}>
+          <div className={`album-heading${viewingAlbum ? ' album-view-actions' : ''}`} data-view-controls={viewingAlbum ? '' : undefined}>
+            {viewingAlbum && <button type="button" className="album-edit-pencil" aria-label="עריכה" title="עריכה" ref={viewPencilButton}
+              onClick={toggleEditing}><Pencil size={21} strokeWidth={1.8} /></button>}
+            <div className="album-heading-text">
+              <button className="heading-kicker back-link" onClick={goHome}><ArrowRight size={15} /> כל האלבומים</button>
+              {editing && <h1>{album.title}</h1>}
+              {editing && album.description && <p>{album.description}</p>}
+              <AlbumMusic album={album} editing={editing} onExit={fadeMusic} manage={() => setModal({ type: 'music', albumId: album.id })} />
+              {editing && <button className="secondary album-cover-settings" onClick={() => setModal({ type: 'cover' })}>
+                <ImagePlus size={16} /> תמונת נושא
+              </button>}
+            </div>
+            <div className="album-heading-actions">
+              {page && <PageNavigation pages={pages} page={page} pageIndex={pageIndex} choosePage={choosePage} setModal={setModal} editing={editing} />}
+              {editing && <button className="icon-button album-details" onClick={() => setModal({ type: 'album', album })} title="שם, תיאור וצבע האלבום" aria-label="עריכת פרטי אלבום"><BookHeart size={19} /></button>}
+              {editing && <button className="primary edit-mode-button" ref={finishEditButton} onClick={toggleEditing}><Check size={16} /> סיום עריכה</button>}
+            </div>
           </div>
         </div>
-        {viewingAlbum && <button type="button" className="album-edit-pencil" aria-label="עריכה" title="עריכה" ref={viewPencilButton} data-view-controls
-          style={editPencil?.kind === 'mouse' ? { '--pencil-x': `${editPencil.x}px`, '--pencil-y': `${editPencil.y}px` } : undefined}
-          onClick={toggleEditing}><Pencil size={21} strokeWidth={1.8} /></button>}
         {page ? <section className="editor full-editor" aria-label={editing ? 'עורך עמוד' : page.title}>
           {editing && <div className="editor-controls" ref={toolArea}>
             <div className="editor-tools-row">
