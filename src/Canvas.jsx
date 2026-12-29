@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react'
-import { Image, Images, Play, Plus, X } from 'lucide-react'
+import { Image, Images, Play, Plus, Volume2, VolumeX, X } from 'lucide-react'
 import { carouselCoverIndex, clamp, height, itemNames, maxCarouselPhotos, pagePaper, photoSrc, width } from './model'
 import { localPhoto, privatePhoto, privateVideo, supabase } from './storage'
 import { imageStyle } from './photoEdits'
@@ -105,24 +105,30 @@ export function Photo(props) {
   return props.data.kind === 'video' ? <VideoPoster data={props.data} /> : <PhotoImage {...props} />
 }
 
-export function VideoPlayer({ path, poster, label, autoPlay = false }) {
+export function VideoPlayer({ path, poster, label, autoPlay = false, startMuted = false }) {
   const source = useMediaSource(path, privateVideo)
   const player = useRef(null)
   const [unsupported, setUnsupported] = useState(false)
+  const [muted, setMuted] = useState(startMuted)
   useEffect(() => {
-    if (!autoPlay || !source?.url) return
+    if (!autoPlay || startMuted || !source?.url) return
     const video = player.current
     video.play().catch(error => {
       if (error.name !== 'NotAllowedError' || !video.isConnected) return
       video.muted = true
       video.play().catch(() => {})
     })
-  }, [autoPlay, source?.url])
+  }, [autoPlay, startMuted, source?.url])
   if (!source) return <div className="viewer-video-status">טוענים סרטון…</div>
   if (!source.url) return <div className="viewer-video-status">לא הצלחנו לטעון את הסרטון.</div>
   return <>
-    <video ref={player} src={source.url} poster={poster} controls playsInline preload="metadata"
-      aria-label={label} onError={() => setUnsupported(true)} />
+    <video ref={player} src={source.url} poster={poster} controls playsInline autoPlay={autoPlay && startMuted}
+      muted={muted} preload="metadata" aria-label={label} onError={() => setUnsupported(true)}
+      onVolumeChange={event => setMuted(event.currentTarget.muted)} />
+    {autoPlay && <button type="button" className="inline-video-sound" aria-label={muted ? 'הפעלת קול בסרטון' : 'השתקת הסרטון'}
+      onClick={() => { player.current.muted = !player.current.muted }}>
+      {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+    </button>}
     {unsupported && <div className="viewer-video-status">הדפדפן הזה לא הצליח לנגן את הסרטון. <a href={source.url} target="_blank" rel="noreferrer">פתיחת הקובץ</a></div>}
   </>
 }
@@ -174,9 +180,10 @@ function pinchGeometry(data, start, next, paperHeight) {
   }
 }
 
-function Piece({ item, stack, selected, draft, onPointerDown, onEdit, onActivate, onKeyDown, viewing, editing, mergeTarget, playingInline, stopInline }) {
+function Piece({ item, stack, selected, draft, onPointerDown, onEdit, onActivate, onKeyDown, viewing, editing, mergeTarget, inlinePlayback, stopInline }) {
   const data = { ...item.data, ...draft }
   const isMedia = mediaKinds.includes(data.kind)
+  const playingInline = !!inlinePlayback
   const duration = formatDuration(data.duration)
   const style = {
     left: data.x, top: data.y, width: data.w, height: data.h, zIndex: stack,
@@ -203,7 +210,7 @@ function Piece({ item, stack, selected, draft, onPointerDown, onEdit, onActivate
       {isMedia ? <>
         <div className="photograph">
           {playingInline ? <div className="inline-video" onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
-            <VideoPlayer path={data.videoPath} label={data.label || 'סרטון מהאלבום'} autoPlay />
+            <VideoPlayer path={data.videoPath} label={data.label || 'סרטון מהאלבום'} autoPlay startMuted={inlinePlayback.startMuted} />
             <button className="inline-video-close" aria-label="סגירת הסרטון בעמוד" onClick={stopInline}><X size={16} /></button>
           </div> : <Photo data={data} />}
           {data.kind === 'carousel' && <span className="carousel-count" title={`${data.slides.length} תמונות`}><Images size={20} /> {data.slides.length}</span>}
@@ -270,7 +277,19 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
     }
   }, [drawing])
 
-  useEffect(() => { setInlineVideo(null) }, [pageId, editing, viewing])
+  useEffect(() => { setInlineVideo(null) }, [pageId, editing])
+  useEffect(() => { if (viewing) setInlineVideo({ id: null }) }, [viewing])
+
+  useEffect(() => {
+    if (editing || viewing || inlineVideo || !items.some(item => item.data.kind === 'video')) return
+    const observer = new IntersectionObserver(entries => {
+      const first = entries.filter(entry => entry.intersectionRatio >= .2)
+        .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0]
+      if (first) setInlineVideo(current => current ?? { id: first.target.dataset.item, startMuted: true })
+    }, { threshold: .2 })
+    frame.current.querySelectorAll('.piece.video[data-item]').forEach(element => observer.observe(element))
+    return () => observer.disconnect()
+  }, [items, editing, viewing, inlineVideo])
 
   function point(event) {
     const bounds = frame.current.getBoundingClientRect()
@@ -424,7 +443,7 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
       return
     }
     if (editing) onSelect(item.id)
-    if (!editing && item.data.kind === 'video') setInlineVideo(item.id)
+    if (!editing && item.data.kind === 'video') setInlineVideo({ id: item.id, startMuted: false })
     else if (mediaKinds.includes(item.data.kind)) onView(item, element.querySelector('.photograph'))
   }
 
@@ -480,7 +499,8 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
           return <Piece key={item.id} item={item} stack={index + 1} selected={selected === item.id} draft={draft?.id === item.id ? draft : null}
             onPointerDown={start} onEdit={onEdit} onActivate={activate} onKeyDown={keyDown}
             viewing={viewing === item.id || (isOverview || isPlacing) && transfer.view.item.id === item.id} editing={editing}
-            mergeTarget={mergeTarget === item.id} playingInline={!editing && inlineVideo === item.id} stopInline={() => setInlineVideo(null)} />
+            mergeTarget={mergeTarget === item.id} inlinePlayback={!editing && !viewing && inlineVideo?.id === item.id ? inlineVideo : null}
+            stopInline={() => setInlineVideo({ id: null })} />
         })}
         {drawing && <DrawingSurface key={pageId} settings={drawing} drawings={drawingItems} onDraw={onDraw} paperHeight={paperHeight}
           onErase={onErase} onErasePreview={setErased} onMove={onChange} onMovePreview={setMovingDrawing} stack={items.length + 1} />}
