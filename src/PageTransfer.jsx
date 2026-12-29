@@ -1,15 +1,16 @@
 import React, { memo, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { Layers2, Plus } from 'lucide-react'
-import { height, width } from './model'
+import { height, pagePaper, width } from './model'
 import { newPageTarget } from './usePageTransfer'
 
 const empty = []
 
-const PagePreview = memo(function PagePreview({ items, Photo }) {
+const PagePreview = memo(function PagePreview({ items, page, albumTheme, Photo }) {
   const ordered = [...items].sort((a, b) => a.data.z - b.data.z)
   const pageHeight = ordered.reduce((bottom, item) => Math.max(bottom, item.data.y + item.data.h + 36), height)
-  return <div className="transfer-miniature" aria-hidden="true">
+  return <div className="transfer-miniature page-paper" data-paper-pattern={page.pattern}
+    style={pagePaper(page.theme, albumTheme)} aria-hidden="true">
     {ordered.map(({ id, data }, index) => {
       const photo = ['photo', 'carousel', 'video'].includes(data.kind)
       return <div key={id} className={`transfer-mini-item${photo ? ' transfer-mini-photo' : ''}`} style={{
@@ -25,7 +26,7 @@ const PagePreview = memo(function PagePreview({ items, Photo }) {
   </div>
 })
 
-export default function PageTransfer({ view, pages, pageId, items, scale, list, Photo }) {
+export default function PageTransfer({ view, pages, pageId, albumTheme, items, scale, list, Photo }) {
   const { phase, item, target, offset, x, y } = view
   const byPage = useMemo(() => {
     if (phase !== 'overview') return null
@@ -51,7 +52,7 @@ export default function PageTransfer({ view, pages, pageId, items, scale, list, 
           <div className="page-transfer-grid">
             {pages.map((page, index) => <div key={page.id} data-transfer-page={page.id}
               className={`transfer-page-card${target === page.id ? ' is-target' : ''}`}>
-              <PagePreview items={byPage.get(page.id) ?? empty} Photo={Photo} />
+              <PagePreview items={byPage.get(page.id) ?? empty} page={page} albumTheme={albumTheme} Photo={Photo} />
               <span className="transfer-page-name"><b>{index + 1}</b><strong>{page.title}</strong>
                 {page.id === pageId && <small>עמוד נוכחי</small>}</span>
             </div>)}

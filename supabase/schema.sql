@@ -45,6 +45,8 @@ create table public.pages (
   album_id uuid not null references public.albums(id) on delete cascade,
   title text not null check (char_length(trim(title)) between 1 and 64),
   position integer not null check (position > 0),
+  theme text check (theme in ('rose', 'peach', 'sage', 'lavender', 'sand', 'blue')),
+  pattern text check (pattern in ('dots', 'plain', 'gingham', 'confetti', 'petals', 'stripes')),
   created_at timestamptz not null default now()
 );
 create index pages_album_order on public.pages (album_id, position, created_at);

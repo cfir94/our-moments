@@ -2,19 +2,20 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ArrowDownToLine, ArrowRight, ArrowUpToLine, BookHeart, Check, ChevronDown, ChevronLeft, ClipboardList,
   ChevronRight, Cloud, CloudOff, ImagePlus, Images, Layers2, LockKeyhole, LogOut, MapPin,
-  NotebookPen, Pencil, PencilLine, Plus, Sparkles, StickyNote, Trash2, Type, Video,
+  NotebookPen, Palette, Pencil, PencilLine, Plus, Sparkles, StickyNote, Trash2, Type, Video,
 } from 'lucide-react'
 import Canvas, { useMediaSource } from './Canvas'
 import { photoFrame } from './photoEdits'
 import PhotoViewer from './PhotoViewer'
 import AlbumMusic, { MusicSettings } from './AlbumMusic'
 import MoveItemsForm from './MoveItemsForm'
+import PageBackgroundForm from './PageBackground'
 import Library, { AlbumCoverForm, AlbumOrderForm, NoteForm } from './Library'
 import ImportDialog from './ImportDialog'
 import { DrawingTools } from './Drawing'
 import { inks, makeDrawing } from './drawing'
 import { AlbumForm, Dialog, ItemForm, Login, PageForm, StickerPicker } from './Dialogs'
-import { clamp, demoTitle, itemNames, maxCarouselPhotos, newItem, themes, width } from './model'
+import { albumPhotoSequence, clamp, demoTitle, itemNames, maxCarouselPhotos, newItem, pagePaper, width } from './model'
 import {
   MusicFileError, prepareImage, privateIcon, removeAlbumMusic, removeAppIcon, removePhoto, removePhotos,
   removeVideo, saveAlbumMusic, saveAppIcon, savePhoto, saveVideo, supabase,
@@ -90,6 +91,7 @@ function Scrapbook({ user }) {
   const [view, setView] = useState('albums')
   const [albumId, setAlbumId] = useState(null)
   const [pageId, setPageId] = useState(null)
+  const [pageMotion, setPageMotion] = useState(null)
   const [selected, setSelected] = useState(null)
   const [modal, setModal] = useState(null)
   const [pendingNote, setPendingNote] = useState(null)
@@ -126,11 +128,13 @@ function Scrapbook({ user }) {
   const items = albumItems.filter(item => item.page_id === page?.id)
   const selectedItem = items.find(item => item.id === selected)
   const lastDrawing = drawnHere.findLast(id => items.some(item => item.id === id))
-  const theme = themes.find(option => option.id === album?.theme) ?? themes[0]
   const title = records.title ?? demoTitle
   const people = records.people ?? (import.meta.env.VITE_DEMO_PRIVATE_TITLE ? ['שירה', 'כפיר'] : ['אור', 'גל'])
   const viewingAlbum = view === 'editor' && !!album && !editing
-  const { input: viewInput, handlers: viewHandlers } = useAlbumViewControls(viewingAlbum && !viewer && !modal, page?.id)
+  const { input: viewInput, handlers: viewHandlers } = useAlbumViewControls(viewingAlbum && !viewer && !modal, page?.id, step => {
+    const next = pages[pageIndex + step]
+    if (next) choosePage(next.id)
+  })
 
   useEffect(() => { document.title = title }, [title])
   const close = () => setModal(null)
@@ -155,6 +159,7 @@ function Scrapbook({ user }) {
     setDrawing(false)
     setAlbumId(id)
     setPageId(null)
+    setPageMotion(null)
     setSelected(null)
     setView('editor')
     window.scrollTo(0, 0)
@@ -163,12 +168,15 @@ function Scrapbook({ user }) {
     setEditing(value => !value)
     setDrawing(false)
     setSelected(null)
+    setPageMotion(null)
     if (event.detail === 0) {
       const button = editing ? viewPencilButton : finishEditButton
       requestAnimationFrame(() => button.current?.focus({ preventScroll: true }))
     }
   }
   function choosePage(id) {
+    const nextIndex = pages.findIndex(entry => entry.id === id)
+    setPageMotion(viewingAlbum && nextIndex >= 0 && id !== page?.id ? { id, step: nextIndex > pageIndex ? 1 : -1 } : null)
     setDrawing(false)
     setPageId(id)
     setSelected(null)
@@ -441,7 +449,7 @@ function Scrapbook({ user }) {
     setPendingNote(null)
   }, [pendingNote])
   function viewPhoto(item, origin) {
-    if (origin) setViewer({ item, origin })
+    if (origin) setViewer({ item, origin, photos: item.data.kind === 'video' ? null : albumPhotoSequence(pages, albumItems) })
   }
   function pickFiles(kind) {
     fileIntent.current = kind
@@ -489,18 +497,23 @@ function Scrapbook({ user }) {
           moveNote={(note, position) => doChange(book.update('shared_notes', note.id, position))}
           pending={pendingNote} placeNote={placeNote} cancelPlacement={cancelNotePlacement} />
       : <main className={`album-workspace${viewingAlbum ? ' is-viewing-album' : ''}`}
-        aria-label={album.title} style={{ '--paper': theme.paper, '--paper-dot': theme.ink }} {...viewHandlers}>
+        aria-label={album.title} style={pagePaper(page?.theme, album.theme)} {...viewHandlers}>
+        {viewingAlbum && <button type="button" className="album-view-back" aria-label="כל האלבומים" title="חזרה לכל האלבומים"
+          onClick={goHome}><ArrowRight size={22} strokeWidth={1.9} /></button>}
         <div className={viewingAlbum ? `album-view-dock${viewInput ? ' show-view-controls' : ''}` : undefined}>
           <div className={`album-heading${viewingAlbum ? ' album-view-actions' : ''}`} data-view-controls={viewingAlbum ? '' : undefined}>
             {viewingAlbum && <button type="button" className="album-edit-pencil" aria-label="עריכה" title="עריכה" ref={viewPencilButton}
               onClick={toggleEditing}><Pencil size={21} strokeWidth={1.8} /></button>}
             <div className="album-heading-text">
-              <button className="heading-kicker back-link" onClick={goHome}><ArrowRight size={15} /> כל האלבומים</button>
+              {editing && <button className="heading-kicker back-link" onClick={goHome}><ArrowRight size={15} /> כל האלבומים</button>}
               {editing && <h1>{album.title}</h1>}
               {editing && album.description && <p>{album.description}</p>}
               <AlbumMusic album={album} editing={editing} onExit={fadeMusic} manage={() => setModal({ type: 'music', albumId: album.id })} />
               {editing && <button className="secondary album-cover-settings" onClick={() => setModal({ type: 'cover' })}>
                 <ImagePlus size={16} /> תמונת נושא
+              </button>}
+              {editing && page && <button className="secondary album-cover-settings" onClick={() => setModal({ type: 'page-background', page })}>
+                <Palette size={16} /> רקע לעמוד
               </button>}
             </div>
             <div className="album-heading-actions">
@@ -538,13 +551,18 @@ function Scrapbook({ user }) {
           </div>}
           <Canvas items={items} selected={selected} onSelect={setSelected} pageId={page.id} paperRef={paper} onView={viewPhoto} viewing={viewer?.item.id} editing={editing}
             onChange={(id, patch) => doChange(book.updateItem(id, patch))} onEdit={edit} onUpload={() => action('photo')} onDrop={upload} onMerge={mergePhotos}
-            drawing={drawing ? brush : null} onDraw={saveDrawing} onErase={eraseDrawings} pages={pages} albumItems={albumItems} onTransfer={placeItemOnPage} />
+            drawing={drawing ? brush : null} onDraw={saveDrawing} onErase={eraseDrawings} pages={pages} albumItems={albumItems}
+            onTransfer={placeItemOnPage} albumTheme={album.theme} pageMotion={pageMotion} />
         </section> : editing ? <div className="empty-library"><NotebookPen size={30} />
           <button className="primary" onClick={() => setModal({ type: 'page' })}>הוספת עמוד</button>
-        </div> : <div className="canvas-frame album-view-empty" />}
+        </div> : <div className="canvas-frame page-paper album-view-empty" />}
       </main>}
-    {viewer && <PhotoViewer item={viewer.item} origin={viewer.origin} onClose={() => setViewer(null)}
-      onEdit={editing ? item => { setViewer(null); edit(item) } : undefined} />}
+    {viewer && <PhotoViewer item={viewer.item} origin={viewer.origin} photos={viewer.photos} onClose={() => setViewer(null)}
+      onEdit={editing ? item => {
+        setViewer(null)
+        if (item.page_id !== page?.id) choosePage(item.page_id)
+        edit(item)
+      } : undefined} />}
     <input ref={fileInput} type="file" hidden accept="image/*" multiple onChange={event => {
       const files = [...event.currentTarget.files]
       const kind = fileIntent.current
@@ -568,6 +586,12 @@ function Scrapbook({ user }) {
         <button className="secondary" onClick={close}>ביטול</button></div>
     </Dialog>}
     {modal?.type === 'page' && <Dialog title={modal.page ? 'עריכת עמוד' : 'עמוד חדש'} onClose={close}><PageForm page={modal.page} onSave={savePage} /></Dialog>}
+    {modal?.type === 'page-background' && <Dialog title="רקע לעמוד" onClose={close}>
+      <PageBackgroundForm page={modal.page} albumTheme={album.theme} onSave={values => {
+        doChange(book.update('pages', modal.page.id, values).then(() => notify('רקע העמוד נשמר')))
+        close()
+      }} />
+    </Dialog>}
     {modal?.type === 'cover' && album && <Dialog title="תמונת נושא לאלבום" onClose={close}>
       <AlbumCoverForm album={album} items={records.items} pages={pages} onCancel={close} onSave={path => {
         doChange(book.update('albums', album.id, { cover_path: path }).then(() => notify('תמונת הנושא נשמרה')))

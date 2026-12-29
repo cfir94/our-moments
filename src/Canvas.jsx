@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react'
-import { Image, Images, Play, Plus } from 'lucide-react'
-import { carouselCoverIndex, clamp, height, itemNames, maxCarouselPhotos, photoSrc, width } from './model'
+import { Image, Images, Play, Plus, X } from 'lucide-react'
+import { carouselCoverIndex, clamp, height, itemNames, maxCarouselPhotos, pagePaper, photoSrc, width } from './model'
 import { localPhoto, privatePhoto, privateVideo, supabase } from './storage'
 import { imageStyle } from './photoEdits'
 import { DrawingSurface, SavedDrawing } from './Drawing'
@@ -8,6 +8,7 @@ import { formatDuration, queueVideoPreview } from './video'
 import { isBlankFrame } from './videoFrames'
 import PageTransfer from './PageTransfer'
 import { usePageTransfer } from './usePageTransfer'
+import PhotoCaption from './PhotoCaption'
 
 export function useMediaSource(path, resolvePrivate, renewMs) {
   const [source, setSource] = useState(null)
@@ -104,7 +105,29 @@ export function Photo(props) {
   return props.data.kind === 'video' ? <VideoPoster data={props.data} /> : <PhotoImage {...props} />
 }
 
-function PhotoImage({ data, sourceOverride }) {
+export function VideoPlayer({ path, poster, label, autoPlay = false }) {
+  const source = useMediaSource(path, privateVideo)
+  const player = useRef(null)
+  const [unsupported, setUnsupported] = useState(false)
+  useEffect(() => {
+    if (!autoPlay || !source?.url) return
+    const video = player.current
+    video.play().catch(error => {
+      if (error.name !== 'NotAllowedError' || !video.isConnected) return
+      video.muted = true
+      video.play().catch(() => {})
+    })
+  }, [autoPlay, source?.url])
+  if (!source) return <div className="viewer-video-status">טוענים סרטון…</div>
+  if (!source.url) return <div className="viewer-video-status">לא הצלחנו לטעון את הסרטון.</div>
+  return <>
+    <video ref={player} src={source.url} poster={poster} controls playsInline preload="metadata"
+      aria-label={label} onError={() => setUnsupported(true)} />
+    {unsupported && <div className="viewer-video-status">הדפדפן הזה לא הצליח לנגן את הסרטון. <a href={source.url} target="_blank" rel="noreferrer">פתיחת הקובץ</a></div>}
+  </>
+}
+
+function PhotoImage({ data, sourceOverride, onImageLoad }) {
   const image = data.kind === 'carousel' ? data.slides[carouselCoverIndex(data)] : data
   const localSource = usePhoto(sourceOverride ? null : image)
   const source = sourceOverride || localSource
@@ -122,7 +145,8 @@ function PhotoImage({ data, sourceOverride }) {
         </feComponentTransfer>
       </filter>
     </defs></svg>}
-    <img alt={data.label || 'תמונה מהאלבום'} src={source} style={{ ...style, objectFit }} draggable="false" />
+    <img alt={data.label || 'תמונה מהאלבום'} src={source} style={{ ...style, objectFit }} draggable="false"
+      onLoad={onImageLoad ? event => onImageLoad(event.currentTarget) : undefined} />
   </div>
 }
 
@@ -150,7 +174,7 @@ function pinchGeometry(data, start, next, paperHeight) {
   }
 }
 
-function Piece({ item, stack, selected, draft, onPointerDown, onEdit, onActivate, onKeyDown, viewing, editing, mergeTarget }) {
+function Piece({ item, stack, selected, draft, onPointerDown, onEdit, onActivate, onKeyDown, viewing, editing, mergeTarget, playingInline, stopInline }) {
   const data = { ...item.data, ...draft }
   const isMedia = mediaKinds.includes(data.kind)
   const duration = formatDuration(data.duration)
@@ -163,11 +187,11 @@ function Piece({ item, stack, selected, draft, onPointerDown, onEdit, onActivate
     <div
       className={`piece ${data.kind} ${data.font ?? ''} ${selected ? 'selected' : ''} ${viewing ? 'viewing' : ''} ${mergeTarget ? 'merge-target' : ''}`}
       style={style}
-      role={isMedia || editing ? 'button' : undefined}
-      tabIndex={isMedia || editing ? 0 : undefined}
+      role={!playingInline && (isMedia || editing) ? 'button' : undefined}
+      tabIndex={!playingInline && (isMedia || editing) ? 0 : undefined}
       aria-label={isMedia && !data.label ? `${itemNames[data.kind]} מהאלבום` : `${itemNames[data.kind]} ${data.label || data.text || ''}`}
       aria-pressed={!editing || isMedia ? undefined : selected}
-      aria-haspopup={isMedia ? 'dialog' : undefined}
+      aria-haspopup={isMedia && (editing || data.kind !== 'video') ? 'dialog' : undefined}
       data-item={item.id}
       onPointerDown={event => onPointerDown(event, item)}
       onDoubleClick={!editing || isMedia ? undefined : () => onEdit(item)}
@@ -178,18 +202,21 @@ function Piece({ item, stack, selected, draft, onPointerDown, onEdit, onActivate
       {mergeTarget && <span className="merge-hint" dir="rtl">החזיקו לאיחוד</span>}
       {isMedia ? <>
         <div className="photograph">
-          <Photo data={data} />
+          {playingInline ? <div className="inline-video" onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
+            <VideoPlayer path={data.videoPath} label={data.label || 'סרטון מהאלבום'} autoPlay />
+            <button className="inline-video-close" aria-label="סגירת הסרטון בעמוד" onClick={stopInline}><X size={16} /></button>
+          </div> : <Photo data={data} />}
           {data.kind === 'carousel' && <span className="carousel-count" title={`${data.slides.length} תמונות`}><Images size={20} /> {data.slides.length}</span>}
-          {data.kind === 'video' && <><span className="video-play" aria-hidden="true"><Play size={29} fill="currentColor" /></span>
+          {data.kind === 'video' && !playingInline && <><span className="video-play" aria-hidden="true"><Play size={29} fill="currentColor" /></span>
             {duration && <span className="video-duration" dir="ltr">{duration}</span>}</>}
         </div>
-        <span className="photo-label">{data.label || (data.kind === 'video' ? 'סרטון' : '')}</span>
+        <PhotoCaption text={data.label || (data.kind === 'video' ? 'סרטון' : '')} />
       </> : <span className="piece-text" dir="auto">{data.text}</span>}
     </div>
   )
 }
 
-export default function Canvas({ items, selected, onSelect, onChange, onEdit, onUpload, onDrop, pageId, drawing, onDraw, onErase, paperRef, onView, viewing, editing, onMerge, pages, albumItems, onTransfer }) {
+export default function Canvas({ items, selected, onSelect, onChange, onEdit, onUpload, onDrop, pageId, drawing, onDraw, onErase, paperRef, onView, viewing, editing, onMerge, pages, albumItems, onTransfer, albumTheme, pageMotion }) {
   const frame = useRef(null)
   const gesture = useRef(null)
   const suppressedClick = useRef(null)
@@ -201,9 +228,11 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
   const [dropping, setDropping] = useState(false)
   const [erased, setErased] = useState([])
   const [movingDrawing, setMovingDrawing] = useState(null)
+  const [inlineVideo, setInlineVideo] = useState(null)
   const transfer = usePageTransfer({ frame, pageId, editing, onAbort: abortGesture })
   const isPlacing = transfer.view?.phase === 'place'
   const isOverview = transfer.view?.phase === 'overview'
+  const visiblePage = pages.find(page => page.id === (isPlacing ? transfer.view.target : pageId))
   const visibleItems = isPlacing ? albumItems.filter(item => item.page_id === transfer.view.target) : items
   const drawingItems = items.filter(item => item.data.kind === 'drawing')
   const extendsTo = visibleItems.reduce((bottom, item) => Math.max(bottom, item.data.y + item.data.h + 36), height)
@@ -240,6 +269,8 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
       setMovingDrawing(null)
     }
   }, [drawing])
+
+  useEffect(() => { setInlineVideo(null) }, [pageId, editing, viewing])
 
   function point(event) {
     const bounds = frame.current.getBoundingClientRect()
@@ -393,7 +424,8 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
       return
     }
     if (editing) onSelect(item.id)
-    if (mediaKinds.includes(item.data.kind)) onView(item, element.querySelector('.photograph'))
+    if (!editing && item.data.kind === 'video') setInlineVideo(item.id)
+    else if (mediaKinds.includes(item.data.kind)) onView(item, element.querySelector('.photograph'))
   }
 
   function keyDown(event, item) {
@@ -419,9 +451,10 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
 
   return (
     <div
-      className={`canvas-frame ${editing ? 'is-editing' : ''} ${dropping ? 'file-drop' : ''}${isPlacing ? ' transfer-placing' : ''}`}
+      className={`canvas-frame page-paper ${editing ? 'is-editing' : ''} ${dropping ? 'file-drop' : ''}${isPlacing ? ' transfer-placing' : ''}`}
+      data-paper-pattern={visiblePage?.pattern}
       ref={frame}
-      style={{ height: paperHeight * scale }}
+      style={{ ...pagePaper(visiblePage?.theme, albumTheme), height: paperHeight * scale }}
       onPointerMove={move}
       onPointerUp={finish}
       onPointerCancel={event => {
@@ -438,7 +471,8 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
       onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) setDropping(false) }}
       onDrop={event => { event.preventDefault(); setDropping(false); if (editing) onDrop(event.dataTransfer.files) }}
     >
-      <div className="canvas-paper" ref={paperRef} style={{ width, height: paperHeight, transform: `scale(${scale})` }} dir="ltr">
+      <div key={pageId} className="canvas-paper" data-page-motion={!editing && pageMotion?.id === pageId ? pageMotion.step : undefined}
+        ref={paperRef} style={{ width, height: paperHeight, transform: `scale(${scale})` }} dir="ltr">
         {[...visibleItems].sort((a, b) => a.data.z - b.data.z).map((item, index) => {
           if (item.data.kind === 'drawing') {
             return drawing && erased.includes(item.id) ? null : <SavedDrawing key={item.id} item={item} stack={index + 1} preview={movingDrawing?.id === item.id ? movingDrawing : null} />
@@ -446,7 +480,7 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
           return <Piece key={item.id} item={item} stack={index + 1} selected={selected === item.id} draft={draft?.id === item.id ? draft : null}
             onPointerDown={start} onEdit={onEdit} onActivate={activate} onKeyDown={keyDown}
             viewing={viewing === item.id || (isOverview || isPlacing) && transfer.view.item.id === item.id} editing={editing}
-            mergeTarget={mergeTarget === item.id} />
+            mergeTarget={mergeTarget === item.id} playingInline={!editing && inlineVideo === item.id} stopInline={() => setInlineVideo(null)} />
         })}
         {drawing && <DrawingSurface key={pageId} settings={drawing} drawings={drawingItems} onDraw={onDraw} paperHeight={paperHeight}
           onErase={onErase} onErasePreview={setErased} onMove={onChange} onMovePreview={setMovingDrawing} stack={items.length + 1} />}
@@ -456,7 +490,7 @@ export default function Canvas({ items, selected, onSelect, onChange, onEdit, on
         <h2>עמוד חדש לסיפור שלכם</h2>
         <button className="secondary" onClick={onUpload}><Plus size={16} /> הוספת תמונות</button>
       </div>}
-      {transfer.view && <PageTransfer view={transfer.view} pages={pages} pageId={pageId}
+      {transfer.view && <PageTransfer view={transfer.view} pages={pages} pageId={pageId} albumTheme={albumTheme}
         items={albumItems} scale={scale} list={transfer.overviewList} Photo={Photo} />}
     </div>
   )

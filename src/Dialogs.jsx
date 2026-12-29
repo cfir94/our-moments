@@ -5,6 +5,7 @@ import { supabase } from './storage'
 import { Photo } from './Canvas'
 import { ItemPreview } from './MoveItemsForm'
 import VideoPosterEditor from './VideoPosterEditor'
+import PhotoCaption, { maxPhotoCaption } from './PhotoCaption'
 import { defaultEdits, presets } from './photoEdits'
 
 export function Dialog({ title, children, onClose, wide = false }) {
@@ -181,6 +182,7 @@ function PhotoForm({ item, onSave, onDelete }) {
   const { data } = item
   const [edits, setEdits] = useState({ ...defaultEdits, ...data.edits })
   const [panel, setPanel] = useState('filters')
+  const [caption, setCaption] = useState(data.label ?? '')
   function edit(name, value) {
     setEdits(current => ({ ...current, [name]: value }))
   }
@@ -191,7 +193,10 @@ function PhotoForm({ item, onSave, onDelete }) {
   }
   return <form className="form-stack" onSubmit={save}>
     <div className="photo-editor">
-      <div className="photo-preview"><div className="photo-preview-image" style={{ aspectRatio: `${data.w - 24} / ${data.h - 60}` }}><Photo data={{ ...data, edits }} /></div></div>
+      <div className="photo-preview"><div className="photo-preview-print">
+        <div className="photo-preview-image" style={{ aspectRatio: `${data.w - 24} / ${data.h - 60}` }}><Photo data={{ ...data, edits }} /></div>
+        <PhotoCaption text={caption} />
+      </div></div>
       <div className="photo-controls">
         <div className="photo-tabs" aria-label="כלי עריכת תמונה">{panels.map(({ id, label, Icon }) => <button key={id} type="button" aria-pressed={panel === id} onClick={() => setPanel(id)}><Icon size={15} /> {label}</button>)}</div>
         <div className="photo-panel">
@@ -204,7 +209,8 @@ function PhotoForm({ item, onSave, onDelete }) {
         </div>
       </div>
     </div>
-    <label>כיתוב לתמונה<input name="caption" defaultValue={data.label} maxLength={52} /></label>
+    <label>כיתוב לתמונה<textarea name="caption" value={caption} maxLength={maxPhotoCaption} rows={2} dir="auto"
+      onChange={event => setCaption(event.target.value)} /></label>
     <LayoutFields data={data} />
     <label className="checkbox"><input name="tape" type="checkbox" defaultChecked={data.tape} /> פס הדבקה</label>
     <ItemActions onDelete={onDelete} />

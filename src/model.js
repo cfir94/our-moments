@@ -10,6 +10,11 @@ export const themes = [
   { id: 'blue', name: 'תכלת', color: '#c3dce6', paper: '#eaf4f7', ink: '#466e83' },
 ]
 
+export function pagePaper(themeId, albumTheme) {
+  const theme = themes.find(option => option.id === (themeId ?? albumTheme)) ?? themes[0]
+  return { '--paper': theme.paper, '--paper-dot': theme.ink }
+}
+
 export const stickers = ['♡', '✦', '✿', '☀', '✧', '❀', '♥', '☾', '🦋', '📍', '🍋', '🌊', '☕', '🥐', '💌', '✨', '🌷', '🎞️']
 export const maxCarouselPhotos = 60
 export const itemNames = { photo: 'תמונה', carousel: 'קרוסלה', video: 'סרטון', note: 'פתק', text: 'טקסט', sticker: 'סטיקר' }
@@ -92,6 +97,17 @@ export function coverKey(photo) {
 export function carouselCoverIndex(data) {
   const index = data.coverIndex
   return Number.isInteger(index) && index >= 0 && index < (data.slides?.length ?? 0) ? index : 0
+}
+
+export function albumPhotoSequence(pages, items) {
+  const byPage = new Map(pages.map(page => [page.id, []]))
+  for (const item of items) {
+    const entries = byPage.get(item.page_id)
+    if (!entries) continue
+    if (item.data.kind === 'photo') entries.push({ item, photo: item.data })
+    if (item.data.kind === 'carousel') item.data.slides.forEach((photo, slide) => entries.push({ item, photo, slide }))
+  }
+  return [...byPage.values()].flat()
 }
 
 export function albumCoverChoices(items, pages) {
